@@ -220,7 +220,7 @@ async function startGame(cont){
   if(!game && !gameFailed){
     state = "load"; toast("Loading the city...");
     try{game = await (await import("./game.js")).createGame({keys,joy,In,S:()=>S,scheme,info:$("#info")})}
-    catch(e){gameFailed = true; console.warn(e); toast("The 3D engine could not load, so the test grid is shown instead")}
+    catch(e){gameFailed = true; console.warn(e); toast("3D problem: "+(e&&e.message||e)+". Showing the test grid instead.")}
   }
   if(game){game.setSave(sv||null); game.show(true)}
   state = "game"; show("#hud");
