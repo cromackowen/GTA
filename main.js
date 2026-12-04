@@ -5,6 +5,8 @@ const DUR = 40; // intro length in seconds
 const CAPS = [[3,8,"Golden hour on the coast."],[10,15,"Everyone is chasing something."],[17,22,"Tonight, so are you."]];
 // Everything the project uses goes here. Add a line for every new asset, library, or track.
 const CREDITS = [
+  {n:"Three.js r128",b:"mrdoob and contributors",l:"MIT",u:"3D engine, loaded from cdnjs"},
+  {n:"City, vehicles and character",b:"Original low-poly models generated in code",l:"Your licence",u:"3D world"},
   {n:"Intro score",b:"Built-in synthesized pad and pulse (Web Audio API), or your own track at assets/intro.mp3",l:"Add licence here if you use a track",u:"Intro"},
   {n:"Intro visuals, interface, input system",b:"Original code for this project",l:"Your licence",u:"Whole game"},
   {n:"Fonts",b:"System fonts only",l:"None loaded",u:"Interface"},
@@ -172,8 +174,8 @@ const In = {lx:0,ly:0}, keys = new Set(), joy = {x:0,y:0};
 addEventListener("keydown",e=>{keys.add(e.code);if(e.code==="Escape"&&state==="game")toggleDrawer()});
 addEventListener("keyup",e=>keys.delete(e.code));
 addEventListener("blur",()=>keys.clear());
-addEventListener("mousemove",e=>{if(document.pointerLockElement===cv){In.lx+=e.movementX*.6;In.ly+=e.movementY*.6}});
-cv.addEventListener("click",()=>{if(state==="game"&&scheme()==="kbm")cv.requestPointerLock?.()});
+addEventListener("mousemove",e=>{if(document.pointerLockElement){In.lx+=e.movementX*.6;In.ly+=e.movementY*.6}});
+addEventListener("click",e=>{if(state==="game"&&scheme()==="kbm"&&e.target.tagName==="CANVAS")document.body.requestPointerLock?.()});
 (()=>{
   const z = $("#joyz"), knob = $("#knob"), base = $("#joy"), R = 55; let id = null, ox, oy;
   const upd = e=>{let dx=e.clientX-ox,dy=e.clientY-oy;const l=Math.hypot(dx,dy)||1,c=Math.min(l,R);dx=dx/l*c;dy=dy/l*c;knob.style.transform=`translate(${dx}px,${dy}px)`;joy.x=dx/R;joy.y=-dy/R};
@@ -210,14 +212,22 @@ function sandbox(dt){
 
 /* ---------- Menus, drawer, panels ---------- */
 const refreshMenu = () => $("#cont").disabled = !store.get("nt.save");
-function startGame(cont){
+let game = null, gameFailed = false;
+async function startGame(cont){
   const sv = cont && store.get("nt.save");
   px = sv?.px||0; py = sv?.py||0; yaw = sv?.yaw||0;
-  state = "game"; show("#menu",false); show("#hud"); show("#burger");
+  show("#menu",false); show("#burger");
+  if(!game && !gameFailed){
+    state = "load"; toast("Loading the city...");
+    try{game = await (await import("./game.js")).createGame({keys,joy,In,S:()=>S,scheme,info:$("#info")})}
+    catch(e){gameFailed = true; console.warn(e); toast("The 3D engine could not load, so the test grid is shown instead")}
+  }
+  if(game){game.setSave(sv||null); game.show(true)}
+  state = "game"; show("#hud");
 }
 function toMenu(){
-  if(state==="game"){store.set("nt.save",{v:1,t:Date.now(),px,py,yaw});document.exitPointerLock?.()}
-  state = "menu"; show("#menu"); show("#hud",false); show("#drawer",false); refreshMenu();
+  if(state==="game"){store.set("nt.save",{v:2,t:Date.now(),...(game?game.getSave():{px,py,yaw})});document.exitPointerLock?.()}
+  state = "menu"; game&&game.show(false); show("#menu"); show("#hud",false); show("#drawer",false); refreshMenu();
 }
 const toggleDrawer = () => $("#drawer").classList.toggle("hidden");
 $("#newg").onclick = () => startGame(false);
@@ -265,7 +275,8 @@ function frame(now){
     if(t>DUR*.725) show("#menu");
     if(t>=DUR) endIntro(false);
   }
-  else if(state==="menu") scene(30+Math.sin(now/7000)*3);
+  else if(state==="menu"||state==="load") scene(30+Math.sin(now/7000)*3);
+  else if(game) game.frame(dt);
   else sandbox(dt);
   requestAnimationFrame(frame);
 }
