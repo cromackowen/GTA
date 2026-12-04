@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b0618">
+<title>Neon Tide</title>
+<style>
+:root{--ui:1;--amber:#ff9a3c;--pink:#ff4f9a;--ink:#0b0618;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:#fff;font:calc(16px*var(--ui))/1.4 "Avenir Next","Segoe UI",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;overscroll-behavior:none;touch-action:manipulation}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.2em;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);transition:opacity .9s,visibility .9s}
+.hidden{opacity:0;visibility:hidden;pointer-events:none}
+h1,h2{margin:0}
+h1{font-size:clamp(2.6rem,10vw,6rem);font-weight:800;letter-spacing:.16em;padding-left:.16em;background:linear-gradient(180deg,#ffe7a8 8%,var(--amber) 45%,var(--pink) 92%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 .35em #ff4f9a88)}
+.sub{margin:-.8em 0 0;opacity:.8;letter-spacing:.08em}
+.stack{display:flex;flex-direction:column;gap:.7em;transition:opacity .8s}
+.solo .stack{opacity:0;pointer-events:none}
+.btn{min-width:15em;min-height:2.9em;padding:.7em 1.6em;border-radius:999px;border:1px solid #ffffff55;background:#ffffff14;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font:inherit;letter-spacing:.06em;cursor:pointer}
+.btn:hover{background:#ff4f9a44}.btn:focus-visible{outline:2px solid var(--amber);outline-offset:3px}.btn:disabled{opacity:.35;pointer-events:none}
+#gate{z-index:60;background:#000a}
+#cap{position:fixed;left:0;right:0;bottom:16%;text-align:center;font-size:clamp(1.1rem,3.4vw,2rem);font-weight:300;letter-spacing:.14em;opacity:0;z-index:6;text-shadow:0 2px 22px #000;pointer-events:none}
+#skip{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));text-align:center;font-size:.8rem;opacity:.7;z-index:11;pointer-events:none}
+#menu{z-index:10}
+#burger{position:fixed;z-index:30;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:3em;height:3em;border-radius:50%;border:1px solid #ffffff66;background:#0b061899;color:#fff;font-size:1.1rem;cursor:pointer;transition:opacity .6s}
+#drawer{position:fixed;z-index:29;top:calc(max(12px,env(safe-area-inset-top)) + 3.6em);right:max(12px,env(safe-area-inset-right));display:flex;flex-direction:column;gap:.6em;padding:1em;border-radius:20px;background:#0b0618ee;border:1px solid #ffffff33;transition:opacity .25s,visibility .25s}
+#panel{position:fixed;inset:0;z-index:40;background:#080318f2;overflow:auto;touch-action:pan-y;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));transition:opacity .25s,visibility .25s}
+.card{max-width:34em;margin:0 auto}
+.card h2{font-size:1.8rem;margin-bottom:.4em}
+label{display:grid;gap:.4em;margin:1.1em 0;font-weight:600}
+select{font:inherit;padding:.65em;border-radius:10px;background:#1a0d38;color:#fff;border:1px solid #ffffff44}
+input[type=range]{width:100%;accent-color:var(--pink);min-height:2em}
+.note{opacity:.7;font-size:.9rem}
+.cr{padding:.8em 0;border-bottom:1px solid #ffffff22;display:grid;gap:.15em}.cr span{opacity:.85}.cr small{opacity:.6}
+#toast{position:fixed;z-index:70;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:90vw;padding:.7em 1.2em;border-radius:14px;background:#000d;border:1px solid #ffffff44;opacity:0;transition:opacity .3s;pointer-events:none;text-align:center}
+#hud{position:fixed;inset:0;z-index:5;pointer-events:none}
+#hud>*{position:fixed;display:none;pointer-events:auto;touch-action:none}
+#joyz{left:0;bottom:0;width:45%;height:60%}
+#lookz{right:0;top:14%;width:55%;height:86%}
+#pad{right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:min(44vw,340px);height:min(32vh,210px);border:2px solid #ffffff66;border-radius:18px;background:#ffffff14}
+#joy{left:max(36px,env(safe-area-inset-left));bottom:max(60px,env(safe-area-inset-bottom));width:110px;height:110px;border-radius:50%;border:2px solid #ffffff99;background:#ffffff12;opacity:.35;pointer-events:none}
+#knob{position:absolute;left:30px;top:30px;width:50px;height:50px;border-radius:50%;background:#ffffffaa}
+#info{display:block!important;pointer-events:none!important;left:max(14px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top));font-size:.8rem;opacity:.75}
+[data-s=touch] :is(#joyz,#joy,#lookz),[data-s=trackpad] :is(#joyz,#joy,#pad),[data-s=hybrid] #lookz{display:block}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<div id="cap"></div>
+<div id="skip" class="hidden">Tap or press any key to skip</div>
+<div id="menu" class="screen hidden solo">
+  <h1>NEON TIDE</h1><p class="sub">Open-world prototype, phase 1</p>
+  <div class="stack">
+    <button class="btn" id="newg">New game</button>
+    <button class="btn" id="cont">Continue</button>
+    <button class="btn" data-p="settings">Settings</button>
+    <button class="btn" data-p="credits">Credits</button>
+  </div>
+</div>
+<button id="burger" class="hidden" aria-label="Menu">☰</button>
+<div id="drawer" class="hidden">
+  <button class="btn" id="dclose">Resume</button>
+  <button class="btn" id="dmenu">Main menu</button>
+  <button class="btn" data-p="settings">Settings</button>
+  <button class="btn" data-p="credits">Credits</button>
+</div>
+<div id="panel" class="hidden"><div class="card"><h2 id="ptitle"></h2><div id="pbody"></div><button class="btn" id="pclose">Back</button></div></div>
+<div id="hud" class="hidden">
+  <div id="joyz"></div><div id="joy"><div id="knob"></div></div><div id="lookz"></div><div id="pad"></div><div id="info"></div>
+</div>
+<div id="gate" class="screen"><h1>NEON TIDE</h1><button class="btn" id="begin">Tap to begin</button><p class="note">Turn your sound on for the intro</p></div>
+<div id="toast"></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
