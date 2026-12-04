@@ -96,16 +96,52 @@ function synth(){
   f.type = "lowpass"; f.frequency.setValueAtTime(250,n); f.frequency.exponentialRampToValueAtTime(3500,n+L*.8); f.connect(mus);
   mus.gain.setValueAtTime(0,n); mus.gain.linearRampToValueAtTime(1,n+4); mus.gain.setValueAtTime(1,n+L-4); mus.gain.linearRampToValueAtTime(0,n+L+1);
   const A = [110,164.81,220,261.63], B = [87.31,130.81,174.61,220];
+  // pad: the original detuned sawtooth chords
   A.forEach((hz,i)=>[-7,7].forEach(dt=>{
     const o = ac.createOscillator(), gg = ac.createGain();
     o.type = "sawtooth"; o.detune.value = dt; o.frequency.setValueAtTime(hz,n); o.frequency.setValueAtTime(B[i],n+L*.45);
     gg.gain.value = .06; o.connect(gg); gg.connect(f); o.start(n); o.stop(n+L+1);
   }));
+  // heartbeat pulse: the original kick-like thumps
   for(let b=14;b<L-3;b+=.75){
     const o = ac.createOscillator(), gg = ac.createGain();
     o.frequency.setValueAtTime(130,n+b); o.frequency.exponentialRampToValueAtTime(42,n+b+.18);
     gg.gain.setValueAtTime(.0001,n+b); gg.gain.exponentialRampToValueAtTime(.9,n+b+.01); gg.gain.exponentialRampToValueAtTime(.0001,n+b+.28);
     o.connect(gg); gg.connect(mus); o.start(n+b); o.stop(n+b+.3);
+  }
+  // helper: one short tone with a fast attack and a gentle decay
+  const tone = (type,hz,at,dur,peak,dest=mus) => {
+    const o = ac.createOscillator(), gg = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(hz,at);
+    gg.gain.setValueAtTime(.0001,at); gg.gain.exponentialRampToValueAtTime(peak,at+.02); gg.gain.exponentialRampToValueAtTime(.0001,at+dur);
+    o.connect(gg); gg.connect(dest); o.start(at); o.stop(at+dur+.05);
+  };
+  // sub bass: slow root notes an octave below the chords, entering at 10s
+  for(let t=10;t<L-4;t+=1.5){
+    const root = t < L*.45 ? A[0] : B[0];
+    tone("sine", root/2, n+t, 1.4, .35);
+  }
+  // arpeggio: plucked chord tones, entering at 8s and climbing in the second half
+  const arp = [...A.map(h=>h*2)], arpB = [...B.map(h=>h*2)];
+  for(let t=8, i=0; t<L-3; t+=.375, i++){
+    const chord = t < L*.45 ? arp : arpB, hz = chord[i%4] * (t > L*.6 ? 2 : 1);
+    tone("triangle", hz, n+t, .3, .09);
+  }
+  // shimmer: quiet high sine swells that sit above the pad, from 20s
+  [880,1318.5,1760].forEach((hz,i)=>{
+    const o = ac.createOscillator(), gg = ac.createGain();
+    o.type = "sine"; o.frequency.value = hz; o.detune.value = i*3;
+    gg.gain.setValueAtTime(0,n+20); gg.gain.linearRampToValueAtTime(.025,n+30); gg.gain.linearRampToValueAtTime(.0001,n+L-2);
+    o.connect(gg); gg.connect(mus); o.start(n+20); o.stop(n+L);
+  });
+  // soft hi-hat: filtered noise on the offbeats, from 24s, to add a little drive
+  const nb = ac.createBuffer(1, ac.sampleRate*.05|0, ac.sampleRate), nd = nb.getChannelData(0);
+  for(let i=0;i<nd.length;i++) nd[i] = Math.random()*2-1;
+  for(let t=24.375; t<L-4; t+=.75){
+    const src = ac.createBufferSource(), hp = ac.createBiquadFilter(), gg = ac.createGain();
+    src.buffer = nb; hp.type = "highpass"; hp.frequency.value = 7000;
+    gg.gain.setValueAtTime(.0001,n+t); gg.gain.exponentialRampToValueAtTime(.12,n+t+.005); gg.gain.exponentialRampToValueAtTime(.0001,n+t+.05);
+    src.connect(hp); hp.connect(gg); gg.connect(mus); src.start(n+t); src.stop(n+t+.06);
   }
 }
 function fadeMusic(s){
