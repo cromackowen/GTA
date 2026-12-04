@@ -1,3 +1,4 @@
+// Neon Tide: NO-FIREBASE version (folder neon-tide-no-firebase)
 
 /* ---------- config, helpers, state ---------- */
 const DUR = 40; // intro length in seconds
@@ -23,11 +24,11 @@ function size(){const d=Math.min(devicePixelRatio||1,S.q==="high"?2:1);W=cv.widt
 addEventListener("resize",size);
 function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const lc = (a,b,k) => `rgb(${a.map((v,i)=>v+(b[i]-v)*k|0)})`;
-const HEIGHT = [.8,1.1,1.5], COLS = ["#5a2a7a","#331455","#14082c"];
-const layers = [0,1,2].map(i=>{
+const HEIGHT = [.8,.7], WIDTH = [1,1.35], COLS = ["#5a2a7a","#22104a"];
+const layers = [0,1].map(i=>{
   const r = rng(11+i*7), bs = []; let x = -100;
   while(x<2600){
-    const w = 40+r()*70, h = (80+r()*220)*HEIGHT[i], win = [];
+    const w = (40+r()*70)*WIDTH[i], h = (80+r()*220)*HEIGHT[i], win = [];
     for(let cx=6;cx<w-8;cx+=11) for(let cy=10;cy<h-8;cy+=15) if(r()<.3+i*.08) win.push([cx,cy]);
     bs.push({x,w,h,win}); x += w+r()*14;
   }
@@ -54,13 +55,23 @@ function scene(t,fade=0){
   const gl = g.createRadialGradient(sx,sy,r*.3,sx,sy,r*5); gl.addColorStop(0,"rgba(255,230,160,.9)"); gl.addColorStop(1,"rgba(255,120,120,0)");
   g.fillStyle = gl; g.fillRect(0,0,W,hz+4);
   g.fillStyle = "#ffe7a8"; g.beginPath(); g.arc(sx,sy,r,0,7); g.fill();
+  // water first (with the sun's reflection), then a strip of city ground on top so the buildings stand on land
+  const shore = hz+H*.12;
   s = g.createLinearGradient(0,hz,0,H); s.addColorStop(0,lc([255,120,100],[200,60,140],k)); s.addColorStop(1,"#12062a");
   g.fillStyle = s; g.fillRect(0,hz,W,H-hz);
   g.fillStyle = "rgba(255,225,160,.55)";
-  for(let i=0;i<46;i++){const w=(40+i*5)*d*(1+.4*Math.sin(t*2+i));g.fillRect(sx-w/2+Math.sin(t+i)*8*d,hz+4+i*2+i*i*H*.00008,w,1.5*d)}
+  for(let i=0;i<46;i++){const w=(40+i*5)*d*(1+.4*Math.sin(t*2+i));g.fillRect(sx-w/2+Math.sin(t+i)*8*d,shore+4+i*2+i*i*H*.00008,w,1.5*d)}
+  s = g.createLinearGradient(0,hz,0,shore); s.addColorStop(0,lc([150,60,110],[90,30,100],k)); s.addColorStop(1,"#1d0d3a");
+  g.fillStyle = s; g.fillRect(0,hz,W,shore-hz);
+  g.save(); g.beginPath(); g.rect(0,hz,W,shore-hz); g.clip();
+  const gh = H-hz; g.lineWidth = 1.5*d; g.strokeStyle = "rgba(255,170,130,.14)"; g.beginPath();
+  for(let i=-10;i<=10;i++){g.moveTo(W/2,hz);g.lineTo(W/2+i*W*.3-t*18*d,H)}
+  for(let j=1;j<9;j++){const y=hz+gh*Math.pow(j/9,2);g.moveTo(0,y);g.lineTo(W,y)}
+  g.stroke(); g.restore();
+  g.fillStyle = "rgba(255,170,130,.5)"; g.fillRect(0,shore,W,2.5*d);
   const lit = Math.min(1,Math.max(0,(k-.2)*2));
   layers.forEach((bs,i)=>{
-    const off = t*[6,12,22][i]*d, base = hz+i*H*.025;
+    const off = t*[6,14][i]*d, base = hz+i*H*.09;
     bs.forEach(b=>{
       const x = b.x*d-off; if(x>W||x+b.w*d<0) return;
       g.fillStyle = COLS[i]; g.fillRect(x,base-b.h*d,b.w*d,b.h*d);
