@@ -97,7 +97,7 @@ export async function createGame(api){
   const blob = (sx,sz) => {const m=new T.Mesh(new T.CircleGeometry(1,16),new T.MeshBasicMaterial({color:0,transparent:true,opacity:.4}));m.rotation.x=-Math.PI/2;m.scale.set(sx,sz,1);m.position.y=.04;return m};
   function human(shirt,hair){
     const g = new T.Group(), body = new T.Group(), skin = 0xe3a888, hd = new T.Group();
-    hd.position.y = 1.92; hd.add(new T.Mesh(new T.SphereGeometry(.24,10,8),new T.MeshLambertMaterial({color:skin})),Object.assign(bx(.5,.16,.5,hair),{position:new T.Vector3(0,.18,0)}));
+    hd.position.y = 1.92; const cap = bx(.5,.16,.5,hair); cap.position.y = .18; hd.add(new T.Mesh(new T.SphereGeometry(.24,10,8),new T.MeshLambertMaterial({color:skin})),cap);
     const torso = bx(.7,.8,.4,shirt); torso.position.y = 1.3;
     const arm = x => {const p=new T.Group();p.position.set(x,1.62,0);const m=bx(.2,.75,.2,shirt);m.position.y=-.38;const h=bx(.18,.18,.18,skin);h.position.y=-.8;p.add(m,h);return p};
     const leg = x => {const p=new T.Group();p.position.set(x,.9,0);const l=bx(.28,.9,.3,0x241046);l.position.y=-.45;p.add(l);return p};
