@@ -2,7 +2,7 @@
 
 /* ---------- config, helpers, state ---------- */
 const DUR = 40; // intro length in seconds
-const CAPS = [[3,8,"Golden hour on the coast."],[10,15,"Everyone is chasing something."],[17,22,"Tonight, so are you."]];
+const CAPS = [[3,8,"Golden hour on the coast."],[10,15,"Everyone is chasing something."],[17,22,"Tonight, so are you."],[23,28,"One night. One city."]];
 // Everything the project uses goes here. Add a line for every new asset, library, or track.
 const CREDITS = [
   {n:"Three.js r128",b:"mrdoob and contributors",l:"MIT",u:"3D engine, loaded from cdnjs"},
@@ -71,6 +71,10 @@ function scene(t,fade=0){
   for(let j=1;j<9;j++){const y=hz+gh*Math.pow(j/9,2);g.moveTo(0,y);g.lineTo(W,y)}
   g.stroke(); g.restore();
   g.fillStyle = "rgba(255,170,130,.5)"; g.fillRect(0,shore,W,2.5*d);
+  { // distant lighthouse sweeping the horizon
+    const lx = W*.86, ly = hz-H*.07; g.fillStyle = "#f2f2ff"; g.fillRect(lx-3*d,ly,6*d,H*.07);
+    const sw = Math.sin(t*.9)*H*.12; g.fillStyle = "rgba(255,233,160,.2)"; g.beginPath(); g.moveTo(lx,ly); g.lineTo(lx-W,ly+sw-18*d); g.lineTo(lx-W,ly+sw+18*d); g.fill();
+  }
   const lit = Math.min(1,Math.max(0,(k-.2)*2));
   layers.forEach((bs,i)=>{
     const off = t*[6,14][i]*d, base = hz+i*H*.09;
@@ -80,6 +84,8 @@ function scene(t,fade=0){
       if(lit>0){g.globalAlpha=lit*.8;g.fillStyle="#ffc878";b.win.forEach(([cx,cy])=>g.fillRect(x+cx*d,base-b.h*d+cy*d,3*d,5*d));g.globalAlpha=1}
     });
   });
+  g.strokeStyle = "#07031a"; g.lineWidth = 2.2*d; g.lineCap = "round"; // gulls
+  for(let i=0;i<5;i++){const gx=((t*55+i*230)*d)%(W+160*d)-80*d, gy=H*(.2+.045*i)+Math.sin(t*1.7+i)*8*d, w=Math.sin(t*7+i*2)*7*d;g.beginPath();g.moveTo(gx-14*d,gy+w);g.quadraticCurveTo(gx-6*d,gy-6*d,gx,gy);g.quadraticCurveTo(gx+6*d,gy-6*d,gx+14*d,gy+w);g.stroke()}
   palm(W*.08,H,H*.5,1,t); palm(W*.93,H,H*.42,-1,t);
   g.restore();
   const v = g.createRadialGradient(W/2,H/2,H*.3,W/2,H/2,H*.95); v.addColorStop(0,"rgba(0,0,0,0)"); v.addColorStop(1,"rgba(0,0,0,.55)");
@@ -145,6 +151,10 @@ function synth(){
     gg.gain.setValueAtTime(.0001,n+t); gg.gain.exponentialRampToValueAtTime(.12,n+t+.005); gg.gain.exponentialRampToValueAtTime(.0001,n+t+.05);
     src.connect(hp); hp.connect(gg); gg.connect(mus); src.start(n+t); src.stop(n+t+.06);
   }
+  // lead melody (from 22s) and a rising sweep into the title card
+  [[22,392],[23,440],[24,523.25],[25.5,440],[27,392],[28,329.63],[29,392]].forEach(([t,hz])=>tone("sawtooth",hz,n+t,1.1,.04,f));
+  const sw = ac.createOscillator(), sg = ac.createGain(); sw.type = "sawtooth"; sw.frequency.setValueAtTime(110,n+26); sw.frequency.exponentialRampToValueAtTime(1800,n+29);
+  sg.gain.setValueAtTime(.0001,n+26); sg.gain.exponentialRampToValueAtTime(.05,n+28.8); sg.gain.exponentialRampToValueAtTime(.0001,n+29.3); sw.connect(sg); sg.connect(mus); sw.start(n+26); sw.stop(n+29.4);
 }
 function fadeMusic(s){
   if(!mus) return; const n = ac.currentTime;
@@ -219,7 +229,7 @@ async function startGame(cont){
   show("#menu",false); show("#burger");
   if(!game && !gameFailed){
     state = "load"; toast("Loading the city...");
-    try{game = await (await import("./game.js")).createGame({keys,joy,In,S:()=>S,scheme,info:$("#info")})}
+    try{game = await (await import("./game.js")).createGame({keys,joy,In,S:()=>S,scheme,info:$("#info"),audio:()=>({ac,master})})}
     catch(e){gameFailed = true; console.warn(e); toast("3D problem: "+(e&&e.message||e)+". Showing the test grid instead.")}
   }
   if(game){game.setSave(sv||null); game.show(true)}
