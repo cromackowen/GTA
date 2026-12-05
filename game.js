@@ -32,7 +32,13 @@ const TALK = {
     b:{say:"South shore, past the plaza. The beam sweeps the whole coast.",o:[["Thanks!",null]]}},
   keeper:{a:{say:"I've kept this light burning for thirty years. Want to hear a story?",o:[["Sure.","b"],["Maybe another time.",null]]},
     b:{say:"One night a storm turned the whole sea purple. The beam brought every boat home.",o:[["Wow.",null],["Any storms coming?","c"]]},
-    c:{say:"Only the kind you can drive away from.",o:[["Ha!",null]]}}
+    c:{say:"Only the kind you can drive away from.",o:[["Ha!",null]]}},
+  clerk:{a:{say:"Welcome in! Looking for anything in particular?",o:[["Show me what you've got.",null,"shop"],["Just browsing.",null]]}},
+  barkeep:{a:{say:"What'll it be? The jukebox is free tonight.",o:[["Pour me something.",null,"bar"],["Just the music, thanks.",null]]}},
+  dealer:{a:{say:"Feeling lucky? Slots, or dice at my table.",o:[["Let's play.",null,"dealer"],["Maybe later.",null]]}},
+  patron:{a:{say:"Haven't seen you around. Who are you?",o:[["Buy you a drink?","b"],["Mind your own business.","c"]]},
+    b:{say:"Now we're talking. Cheers!",o:[["Cheers.",null]]},
+    c:{say:"Excuse me?!",o:[["You heard me.",null,"fight"],["Sorry, rough night.",null]]}}
 };
 
 const SKINS = [0xf1c9a5,0xe3a888,0xc68863,0x9c6641,0x70462d,0x4a2c1c], HAIRC = [0x14101a,0x3a2312,0x6b4423,0xb08a4a,0xd8d0c0,0xa03020];
@@ -83,7 +89,7 @@ export async function createGame(api){
     for(let i=0;i<2;i++) roof(2+r()*3,1.5,2+r()*3,0x2a2040,x+(r()-.5)*w*.6,h+.9,z+(r()-.5)*d*.6); // rooftop units
     if(h>45) roof(.3,10,.3,0x888899,x,h+5.1,z); // antenna
   }
-  const LM = {"2,2":1,"4,2":1,"2,4":1,"4,4":1}; // landmark blocks (built below)
+  const LM = {"2,2":1,"4,2":1,"2,4":1,"4,4":1,"1,3":1,"5,3":1,"3,5":1}; // landmark blocks (built below)
   const slab = new T.InstancedMesh(new T.BoxGeometry(56,.15,56),new T.MeshLambertMaterial({color:0x3b2a5c}),N*N), PAL = [0x4a2a7a,0x2e1a5a,0x5a2a6a,0x3a2058,0x6a3a7a];
   for(let i=0;i<N;i++) for(let j=0;j<N;j++){
     const cx = -HALF+PITCH*(i+.5), cz = -HALF+PITCH*(j+.5), up = 1-Math.hypot(cx,cz)/(HALF*1.4);
@@ -146,6 +152,7 @@ export async function createGame(api){
     else if(mode==="punch"){aR = 1.35+Math.max(0,s)*.35; aL = 1.1; lean = -.2; twist = s*.35; lg = s*.25}
     else if(mode==="hit"){lean = .35; aL = aR = -.6; hx = .3}
     else if(mode==="fall"){aL = aR = 1.2+Math.sin(p.t)*.1}
+    else if(mode==="guard"){aL = aR = 2.1;lean = -.1}
     else {aL = Math.sin(p.t)*.06; aR = -aL; by = Math.sin(p.t*.8)*.015}
     p.lie += ((mode==="fall"?1:0)-p.lie)*Math.min(1,dt*7); p.g.rotation.x = 1.45*p.lie; p.g.position.y += .28*p.lie;
     p.legL.rotation.x = lg; p.legR.rotation.x = -lg; p.armL.rotation.x = aL; p.armR.rotation.x = aR; p.armR.rotation.z = zR;
@@ -178,7 +185,7 @@ export async function createGame(api){
   const st = {x:0,z:0,face:0,veh:null}; let camYaw = 0, pitch = .3, walkT = 0, prevE = false, actFlag = false, on = false;
   function reset(){
     st.x = -26; st.z = 10; st.face = -Math.PI/2; st.veh = null; pl.visible = true; camYaw = -Math.PI/2; pitch = .3;
-    you.hp = 100; START.forEach(([x,z,h],i)=>{const c=cars[i];Object.assign(c,{x,z,h,v:0,hp:100,wreck:false,burn:0,shake:0});c.body.material.color.copy(c.col);c.body.scale.y = 1;place(c)});
+    you.hp = 100; money = 100; drunk = 0; room = null; Object.keys(inv).forEach(k=>{inv[k] = 0}); setWeapon(null); closeMenu(); START.forEach(([x,z,h],i)=>{const c=cars[i];Object.assign(c,{x,z,h,v:0,hp:100,wreck:false,burn:0,shake:0});c.body.material.color.copy(c.col);c.body.scale.y = 1;place(c)});
   }
   function collide(o,rad){
     let hit = false;
@@ -189,12 +196,12 @@ export async function createGame(api){
         hit = true;
       }
     }
-    o.x = clamp(o.x,-B,B); o.z = clamp(o.z,-B,B); return hit;
+    if(Math.abs(o.x)<800){o.x = clamp(o.x,-B,B);o.z = clamp(o.z,-B,B)} return hit;
   }
   const nearest = () => cars.reduce((b,c)=>Math.hypot(c.x-st.x,c.z-st.z)<Math.hypot(b.x-st.x,b.z-st.z)?c:b);
   function enter(){
     const c = nearest(); if(Math.hypot(c.x-st.x,c.z-st.z)>=5||Math.abs(c.v)>=4||c.wreck) return;
-    if(c.ai){const d=driverOf(c);outAt(c,d);d.car = null;c.ai = null;c.driver = null;startFight(d)} // stealing a moving car's seat starts a fight
+    if(c.ai){const d=driverOf(c);outAt(c,d);d.car = null;c.ai = null;c.driver = null;startFight(d);d.bark = 3;react(d,"stole");witness("scared",d)} // stealing a moving car's seat starts a fight
     st.veh = c; pl.visible = false; c.v = 0;
   }
   function exit(){const c=st.veh;st.x=c.x+Math.cos(c.h)*2.4;st.z=c.z+Math.sin(c.h)*2.4;st.veh=null;c.v=0;pl.visible=true;collide(st,.5)}
@@ -203,7 +210,7 @@ export async function createGame(api){
     const vx = Math.cos(camYaw)*mx+Math.sin(camYaw)*my, vz = Math.sin(camYaw)*mx-Math.cos(camYaw)*my, m = Math.hypot(vx,vz);
     st.x += vx*sp*dt; st.z += vz*sp*dt; collide(st,.5);
     if(m>.05) st.face = lerpA(st.face,Math.atan2(vx,-vz),1-Math.exp(-dt*12));
-    anim(P,dt,punchT>0?"punch":hurtT>0?"hit":speak>0?"talk":waveT>0?"wave":m>.05?(run?"run":"walk"):"idle",m*sp);
+    anim(P,dt,punchT>0?"punch":blocking?"guard":hurtT>0?"hit":speak>0?"talk":waveT>0?"wave":m>.05?(run?"run":"walk"):"idle",m*sp);
     pl.position.set(st.x,.15,st.z); pl.rotation.y = -st.face;
   }
   function drive(c,mx,my,dt){
@@ -320,7 +327,7 @@ export async function createGame(api){
   function startTalk(n){talk = {n,node:"a",wait:0,next:undefined};n.mode = "talk";const nd = TALK[n.role].a;say(n,nd.say,60000);showChoices(nd.o)}
   function choose(i){
     if(!talk||talk.wait>0) return; const o = TALK[talk.n.role][talk.node].o[i]; if(!o) return;
-    ch.style.display = "none"; say(you,o[0],3500); speak = 1.8; talk.wait = 1.8; talk.next = o[1];
+    ch.style.display = "none"; say(you,o[0],3500); speak = 1.8; talk.wait = 1.8; talk.next = o[1]; talk.act = o[2]; SFX.click();
   }
   function endTalk(){
     ch.style.display = "none"; if(!talk) return;
@@ -372,39 +379,48 @@ export async function createGame(api){
     });
   }
   function dmg(c,a,x,z){ // car damage: dents darken the paint, smoke under 45%, fire under 22%, explosion at 0
-    if(c.wreck||a<1) return; c.hp = Math.max(0,c.hp-a); c.shake = .5;
+    if(c.wreck||a<1) return; SFX.crash(Math.min(1,a/30)); c.hp = Math.max(0,c.hp-a); c.shake = .5;
     for(let i=0;i<6;i++) emit("spark",x,.8,z);
     const k = c.hp/100; c.body.material.color.copy(c.col).multiplyScalar(.35+.65*k); c.body.scale.y = .8+.2*k;
     if(c.hp<=0) boom(c);
   }
   function boom(c){
-    const had = !!c.ai; c.wreck = true; c.burn = 40; c.ai = null; c.angryT = 0; c.v = 0; c.body.material.color.set(0x151515);
+    SFX.boom(); const had = !!c.ai; c.wreck = true; c.burn = 40; c.ai = null; c.angryT = 0; c.v = 0; c.body.material.color.set(0x151515);
     for(let i=0;i<26;i++){emit("fire",c.x,1,c.z);emit("smoke",c.x,1,c.z)}
     if(had||c.driver){const d=driverOf(c);outAt(c,d);d.flee = 7;d.madT = 0;d.fightT = 0;say(d,"My car!!",3000,true)}
     if(st.veh===c){exit();hurtPlayer(30);camShake = 1}
     npcs.forEach(n=>{if(!n.gone&&!n.down&&!n.fightT&&Math.hypot(n.x-c.x,n.z-c.z)<9)n.flee = 5});
   }
-  function hurtPlayer(a){you.hp = Math.max(0,you.hp-a);P.ex = "hurt";P.exT = .7;hurtT = .35;camShake = Math.max(camShake,.3);if(you.hp<=0)knockout()}
+  function hurtPlayer(a){
+    if(blocking&&!st.veh){a *= .3;SFX.click()} else {P.ex = "hurt";P.exT = .7;hurtT = .35;SFX.hurt();flashT = .35}
+    you.hp = Math.max(0,you.hp-a);camShake = Math.max(camShake,blocking?.1:.3);if(you.hp<=0)knockout();
+  }
   function knockout(){
     you.hp = 100; npcs.forEach(n=>{n.fightT = 0;n.madT = 0;n.chase = false});
     if(st.veh) exit(); st.x = -26; st.z = 10; say(you,"I blacked out and woke up back at the plaza.",4500);
   }
   function startFight(n,join=true){
     n.fightT = 14; n.madT = 0; n.chase = false; n.flee = 0; n.bark = 0; n.atk = .6; n.gone = false;
+    if(!n.wk&&Math.random()<.3){n.wk = pick(["bat","pipe","bottle"]);setWeapon(n.wk,n.h)}
     if(join) npcs.forEach(o=>{
       if(o===n||o.gone||o.fightT>0||o.down>0||Math.hypot(o.x-n.x,o.z-n.z)>16) return;
       if(!o.car&&Math.random()<.5&&npcs.filter(q=>q.fightT>0).length<4){o.fightT = 10;o.atk = 1;say(o,"Get them!",2000,true)} else o.flee = 5; // friends join, others run
     });
   }
   function hitNpc(n,a,dx,dz){
-    n.hp -= a; n.x += dx*.8; n.z += dz*.8; n.h.ex = "hurt"; n.h.exT = .7; n.hitT = .35;
-    if(n.hp<=0){n.down = 4;n.fightT = 0;n.hp = 50;say(n,"Ow...",2000,true)} else if(!n.fightT&&n.down<=0) startFight(n);
+    n.hp -= a; n.x += dx*.8; n.z += dz*.8; n.h.ex = "hurt"; n.h.exT = .7; n.hitT = .35; SFX.punch();
+    if(n.hp<=0){n.down = 12;n.ko = true;n.fightT = 0;n.hp = 50;n.cash = n.cash ?? (10+Math.random()*50|0);witness("ko",n)}
+    else if(!n.fightT&&n.down<=0){react(n,wp?"weaponhit":"punched");startFight(n);n.bark = 2.5}
   }
-  function runOver(n){n.down = 3.5;n.grudge = true;n.hp -= 15;n.fightT = 0;n.flee = 0;say(n,pick(["AAH!","My leg!","Ow!"]),1800,true)}
+  function runOver(n){n.down = 3.5;n.grudge = true;n.hp -= 15;n.fightT = 0;n.flee = 0;react(n,"ran",true,1800)}
   function punch(){
-    if(punchT>0||st.veh||talk) return; punchT = .45; let best = null, bd = 2.4;
+    if(punchT>0||st.veh||talk||menuOpen) return; punchT = .45; let best = null, bd = 2.6; SFX.swing();
     npcs.forEach(n=>{const d=Math.hypot(n.x-st.x,n.z-st.z);if(!n.gone&&n.down<=0&&d<bd){bd = d;best = n}});
-    if(best){const dx=best.x-st.x,dz=best.z-st.z;st.face = Math.atan2(dx,-dz);hitNpc(best,22,dx/bd,dz/bd)}
+    if(best){const dx=best.x-st.x,dz=best.z-st.z;st.face = Math.atan2(dx,-dz);hitNpc(best,wp?WP[wp][3]:22,dx/bd,dz/bd);if(wp==="bottle"&&--wpUses<=0){SFX.glass();inv.bottle = Math.max(0,inv.bottle-1);setWeapon(null)}}
+  }
+  function loot(n){
+    const c = n.cash||0; n.cash = 0; n.robbed = true; money += c; SFX.coin(); say(you,c?`Found $${c}.`:"Nothing on him.",2500);
+    if(n.wk){inv[n.wk]++;n.wk = null;setWeapon(null,n.h)} witness("loot",n);
   }
   function snapRing(n){let b = 1e9,bs = 0;for(let s2=0;s2<LEN;s2+=2){const q=ring(n.cx,n.cz,s2),d=Math.hypot(q[0]-n.x,q[1]-n.z);if(d<b){b = d;bs = s2}}n.s = bs}
   const calm = n => {if(n.base==="walk")snapRing(n);else{n.hx = n.x;n.hz = n.z}};
@@ -416,13 +432,17 @@ export async function createGame(api){
     if(st.veh && Math.abs(st.veh.v)>5 && d<3.2 && n.madT<=0 && n.mode!=="talk" && n.down<=0 && !n.fightT){n.madT = 1.6;n.hit = true;n.bark = 0} // jumped out of the way
     if(n.down>0){
       n.down -= dt; mode = "fall";
-      if(n.down<=0){if(n.grudge){n.grudge = false;startFight(n,false)}else n.flee = 5}
+      if(n.down<=0){n.ko = false;if(n.robbed){n.robbed = false;react(n,"robbed",true,3200);startFight(n,false)}else if(n.grudge){n.grudge = false;startFight(n,false)}else n.flee = 5}
     } else if(n.hitT>0){n.hitT -= dt;mode = "hit"}
     else if(n.fightT>0){
       n.fightT -= dt; n.face = lerpA(n.face,toP,kf);
       if(d>1.5){n.x += Math.sin(toP)*6.2*dt;n.z -= Math.cos(toP)*6.2*dt;mode = "run";spd = 6.2}
-      else {mode = "punch";n.atk -= dt;if(n.atk<=0&&!st.veh){n.atk = 1;hurtPlayer(6+Math.random()*4)}}
-      if(n.bark<=0){say(n,pick(["You're dead!","Come here!","Big mistake!","Give it back!"]),2200,true);n.bark = 4}
+      else {
+        mode = "punch"; n.atk -= dt;
+        if(n.atk<=0){n.atk = n.wk?1.3:1;n.wind = .35;SFX.swing()} // wind-up: step away before it lands
+        if(n.wind>0){n.wind -= dt;if(n.wind<=0&&!st.veh&&d<2.1){hurtPlayer((n.wk?WP[n.wk][3]*.4:6)+Math.random()*4);SFX.punch()}}
+      }
+      if(n.bark<=0){react(n,"fight",true,2200);n.bark = 4}
       collide(n,.4); if(d>45) n.fightT = 0;
       if(n.fightT<=0){if(n.car&&!n.car.wreck)n.gone = true;else calm(n)}
     } else if(n.flee>0){
@@ -431,7 +451,7 @@ export async function createGame(api){
     } else if(n.madT>0){
       n.madT -= dt; mode = "angry"; n.face = lerpA(n.face,toP,kf);
       if(n.car&&!st.veh&&d<3&&n.madT<7) startFight(n); // stay close to an angry driver and it turns physical
-      if(n.bark<=0){say(n,n.hit?"Watch it!":pick(MAD),2800,true);n.bark = 3.5}
+      if(n.bark<=0){if(n.hit)say(n,"Watch it!",2800,true);else react(n,"crashed",true,2800);n.bark = 3.5}
       if(n.madT<=0){const was = n.hit;n.hit = false;if(!was){if(n.car)n.gone = true;else{say(n,pick(CALM),2500);calm(n)}}}
     } else if(n.mode==="talk"){mode = "talk";n.face = lerpA(n.face,toP,kf)}
     else {
@@ -440,7 +460,7 @@ export async function createGame(api){
       else if(n.mode==="walk"){
         n.s += n.dir*n.spd*dt; const q = ring(n.cx,n.cz,n.s);
         n.face = lerpA(n.face,Math.atan2(q[0]-n.x,-(q[1]-n.z)),kf); n.x = q[0]; n.z = q[1]; mode = "walk"; spd = n.spd;
-      } else { // standing locals wander near their spot and gesture
+      } else if(n.still){if(d<10)n.face = lerpA(n.face,toP,1-Math.exp(-dt*5))} else { // standing locals wander near their spot and gesture
         n.wt -= dt;
         if(n.wt<=0){n.wt = 3+Math.random()*5;n.tx = n.hx+(Math.random()-.5)*8;n.tz = n.hz+(Math.random()-.5)*8;n.gest = Math.random()<.4?2.5:0}
         const ex = n.tx-n.x, ez = n.tz-n.z, dd = Math.hypot(ex,ez);
@@ -453,6 +473,178 @@ export async function createGame(api){
     n.h.g.position.set(n.x,.15,n.z); n.h.g.rotation.y = -n.face; anim(n.h,dt,mode,spd);
   }
 
+  /* ===== audio, cash, items, enterable venues, reactive dialogue ===== */
+  const AU = api.audio ? api.audio() : null, AC = AU&&AU.ac;
+  let money = 100, drunk = 0, wp = null, wpUses = 0, blocking = false, room = null, menuOpen = false, menuFn = null, gameId = 0, flashT = 0;
+  let sfxG = null, musG = null, padF = null, theme = "", songD = null, step = 0, nextT = 0, tension = 0, engO = null, engF = null, engG = null, nbuf = null;
+  const inv = {medkit:0,drink:0,bat:0,pipe:0,bottle:0}, acts = [], rooms = {};
+  if(AC){
+    sfxG = AC.createGain(); sfxG.gain.value = .9; sfxG.connect(AU.master); musG = AC.createGain(); musG.gain.value = .55; musG.connect(AU.master);
+    padF = AC.createBiquadFilter(); padF.type = "lowpass"; padF.frequency.value = 1100; padF.connect(musG);
+  }
+  const nowT = () => AC?AC.currentTime:0;
+  const tone = (type,f,t,d,g,dest,f2) => {
+    if(!AC) return; const o = AC.createOscillator(), e = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f,t); if(f2) o.frequency.exponentialRampToValueAtTime(f2,t+d);
+    e.gain.setValueAtTime(.0001,t); e.gain.exponentialRampToValueAtTime(g,t+Math.min(.02,d/3)); e.gain.exponentialRampToValueAtTime(.0001,t+d); o.connect(e); e.connect(dest||sfxG); o.start(t); o.stop(t+d+.05);
+  };
+  const noise = (t,d,g,hp,dest) => {
+    if(!AC) return;
+    nbuf = nbuf || (()=>{const b=AC.createBuffer(1,AC.sampleRate*1|0,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<a.length;i++)a[i] = Math.random()*2-1;return b})();
+    const s2 = AC.createBufferSource(), f = AC.createBiquadFilter(), e = AC.createGain(); s2.buffer = nbuf; f.type = "highpass"; f.frequency.value = hp||500;
+    e.gain.setValueAtTime(g,t); e.gain.exponentialRampToValueAtTime(.0001,t+d); s2.connect(f); f.connect(e); e.connect(dest||sfxG); s2.start(t); s2.stop(t+d+.02);
+  };
+  const SFX = {
+    punch(){const t=nowT();noise(t,.12,.5,300);tone("sine",150,t,.12,.6,null,50)}, swing(){noise(nowT(),.18,.15,2000)},
+    hurt(){tone("sawtooth",260,nowT(),.22,.2,null,110)}, crash(a=1){const t=nowT();noise(t,.35,.5*a,200);tone("sine",90,t,.3,.7*a,null,40)},
+    boom(){const t=nowT();noise(t,.9,.9,60);tone("sine",70,t,.9,1,null,25)},
+    horn(){const t=nowT();tone("square",392,t,.35,.12);tone("square",494,t,.35,.12)},
+    door(){const t=nowT();tone("sine",880,t,.35,.2);tone("sine",1174,t+.12,.45,.2)},
+    coin(){const t=nowT();tone("square",988,t,.08,.12);tone("square",1319,t+.07,.2,.12)},
+    win(){const t=nowT();[523,659,784,1047].forEach((f,i)=>tone("square",f,t+i*.09,.18,.12))},
+    lose(){tone("sawtooth",220,nowT(),.4,.15,null,110)}, click(){tone("triangle",660,nowT(),.05,.15)},
+    glass(){const t=nowT();tone("sine",2200,t,.25,.12);tone("sine",3300,t+.02,.2,.08)}, bleep(){tone("square",300+Math.random()*900,nowT(),.07,.1)}
+  };
+  function engine(on2,spd){
+    if(!AC) return;
+    if(on2&&!engO){engO = AC.createOscillator();engF = AC.createBiquadFilter();engG = AC.createGain();engO.type = "sawtooth";engF.type = "lowpass";engF.frequency.value = 500;engG.gain.value = 0;engO.connect(engF);engF.connect(engG);engG.connect(sfxG);engO.start()}
+    if(engO){const t=AC.currentTime;engO.frequency.setTargetAtTime(38+spd*4.2,t,.08);engG.gain.setTargetAtTime(on2?.05+Math.min(.12,spd*.004):0,t,.1)}
+  }
+  // music: original synthesized themes. City = warm dusk synth drive; each venue has its own groove; a tense layer joins when fights start.
+  const SONGS = {
+    city:{bpm:96,ch:[[110,[164.8,220,261.6,329.6]],[87.3,[130.8,174.6,220,261.6]],[130.8,[196,261.6,329.6,392]],[98,[146.8,196,246.9,293.7]]],bass:[0,6,10],arp:[0,2,4,6,8,10,12,14],kick:[0,8],clap:[4,12],hat:[2,6,10,14],pad:.05,bt:"sine",at:"triangle",ag:.05},
+    arcade:{bpm:138,ch:[[110,[220,261.6,329.6,440]],[87.3,[174.6,220,261.6,349.2]],[98,[196,246.9,293.7,392]],[82.4,[164.8,207.7,246.9,329.6]]],bass:[0,2,4,6,8,10,12,14],arp:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],kick:[0,8],clap:[],hat:[4,12],pad:0,bt:"square",at:"square",ag:.03,oct:1},
+    casino:{bpm:84,ch:[[73.4,[220,261.6,329.6,392]],[98,[196,247,293.7,349.2]],[65.4,[196,247,329.6,392]],[110,[196,277.2,329.6,392]]],bass:[0,4,8,12],arp:[],kick:[],clap:[],hat:[2,6,10,14],pad:.03,bt:"sine",at:"sine",stab:[0,6,10],sw:.35},
+    bar:{bpm:72,ch:[[82.4,[164.8,207.7,246.9,329.6]],[110,[220,277.2,329.6,440]],[82.4,[164.8,207.7,246.9,329.6]],[123.5,[246.9,311.1,370,493.9]]],bass:[0,3,6,8,11],arp:[],kick:[0],clap:[8],hat:[2,5,8,11,14],pad:0,bt:"sawtooth",at:"triangle",stab:[2,10],sw:.33},
+    shop:{bpm:100,ch:[[130.8,[261.6,329.6,392,523.3]],[110,[220,261.6,329.6,440]],[87.3,[174.6,220,261.6,349.2]],[98,[196,246.9,293.7,392]]],bass:[0,8],arp:[0,4,8,12],kick:[],clap:[],hat:[],pad:.03,bt:"sine",at:"sine",ag:.05,oct:2}
+  };
+  function setTheme(n){
+    if(!AC||n===theme) return; theme = n; songD = SONGS[n]||null; step = 0; nextT = AC.currentTime+.15;
+    const t = AC.currentTime; musG.gain.cancelScheduledValues(t); musG.gain.setValueAtTime(musG.gain.value,t); musG.gain.linearRampToValueAtTime(.0001,t+.25); musG.gain.linearRampToValueAtTime(.55,t+.9);
+  }
+  function playStep(D,i,t,spb){
+    const bar = (i>>4)%D.ch.length, s2 = i&15, [root,notes] = D.ch[bar], tt = D.sw&&s2%2 ? t+spb*D.sw : t;
+    if(D.pad&&s2===0) notes.forEach(f=>tone("sawtooth",f,t,spb*15,D.pad,padF));
+    if(D.bass.includes(s2)) tone(D.bt,root,tt,spb*1.7,.16,musG);
+    if(D.arp.includes(s2)) tone(D.at,notes[(s2>>1)%4]*(D.oct||2),tt,spb*1.4,D.ag,musG);
+    if(D.stab&&D.stab.includes(s2)) notes.forEach(f=>tone(D.at,f,tt,spb*3,.04,musG));
+    if(D.kick.includes(s2)) tone("sine",125,t,.2,.45,musG,42);
+    if(D.clap.includes(s2)) noise(t,.14,.2,1500,musG);
+    if(D.hat.includes(s2)) noise(tt,.04,.08,7000,musG);
+    if(tension){if(s2%2===0)tone("sawtooth",root/2,t,spb*1.4,.12,padF);if(s2%4===2)noise(t,.05,.1,6000,musG)}
+  }
+  if(AC) setInterval(()=>{if(!songD)return;const spb = 60/songD.bpm/4;while(nextT<AC.currentTime+.4){playStep(songD,step,nextT,spb);nextT += spb;step++}},110);
+
+  // action-specific reactions
+  const REACT = {
+    punched:["Hey! What was that for?!","Are you out of your mind?!","You just made a big mistake!","Ow! Why would you do that?!"],
+    weaponhit:["Is that a weapon?! Not cool!","You hit me with that?!","That's it, you're done!"],
+    stole:["That's my car! Give it back!","Hey! Get out of my car!","Thief! Give it back!"],
+    crashed:["Watch where you're driving!","My car! Look what you did!","Are you blind?!"],
+    ran:["AAH!","You hit me!","My leg!"], robbed:["Hey! Give it back!","Where's my money?! Give it back!","You went through my pockets?!"],
+    weapon:["Whoa, put that down!","Easy, easy! No need for that!"], ko:["Did you just knock him out?!","Somebody call an ambulance!","He's down! Stop!"],
+    loot:["Hey, leave him alone!","Did you just rob him?!","Robbing a guy on the ground. Wow."], honk:["Hey! Keep it down!","Nice horn, genius.","Some of us are walking here!"],
+    wave:["Hey!","Back at you!","Evening!"], fight:["You're dead!","Come here!","Big mistake!","Is that all you've got?"], scared:["Run!","Call someone!","I'm out of here!"],
+    thanks:["Thanks, come again!","Pleasure doing business.","Enjoy!"], win:["Winner winner! Lucky night!","Look at that, beginner's luck!"],
+    lose:["Better luck next time.","The house always gets its share."], drunk:["Easy there, friend.","Maybe switch to water?"], greet:["Welcome in!","Evening! Make yourself at home.","Hey there, come on in."]
+  };
+  const react = (n,k,mad=true,ms=2600) => say(n,pick(REACT[k]),ms,mad);
+  function witness(k,src){let c=0;npcs.forEach(o=>{if(c<2&&o!==src&&!o.gone&&!o.fightT&&o.down<=0&&Math.hypot(o.x-src.x,o.z-src.z)<14){react(o,k,false,2400);c++}})}
+
+  // shared menu panel
+  const mbox = document.createElement("div");
+  mbox.style.cssText = "position:fixed;z-index:20;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,26em);max-height:80vh;overflow:auto;padding:1em;border-radius:18px;background:#0b0618f2;border:1px solid #ffffff55;color:#fff;display:none;touch-action:pan-y";
+  document.body.appendChild(mbox);
+  const mk2 = (txt,css) => {const e=document.createElement("div");e.textContent = txt;e.style.cssText = css;mbox.appendChild(e);return e};
+  const mkBtn = (txt,fn) => {const b=document.createElement("button");b.className = "btn";b.style.cssText = "min-width:0;width:100%;margin:.25em 0;text-align:left;border-radius:14px";b.textContent = txt;b.onclick = fn;mbox.appendChild(b);return b};
+  function openMenu(fn){menuFn = fn;menuOpen = true;renderMenu("")}
+  function closeMenu(){clearInterval(gameId);menuOpen = false;menuFn = null;mbox.style.display = "none";mbox.textContent = ""}
+  function renderMenu(msg){
+    if(!menuFn) return; clearInterval(gameId); const M2 = menuFn(); mbox.textContent = "";
+    mk2(`${M2.title}    $${money}`,"font-weight:700;margin-bottom:.5em"); if(M2.note) mk2(M2.note,"opacity:.8;margin-bottom:.5em"); if(msg) mk2(msg,"color:#ffd36e;margin-bottom:.5em");
+    M2.rows.forEach(([t,fn])=>mkBtn(t,()=>{SFX.click();const m=fn();if(m!==false)renderMenu(m||"")})); mkBtn("Leave",closeMenu); mbox.style.display = "block";
+  }
+  const WP = {bat:[.07,.9,0x9a6a3a,32],pipe:[.05,.75,0x8a8a98,26],bottle:[.06,.35,0x3a9a5a,20]}; // radius, length, colour, damage
+  function setWeapon(k,h=P){
+    if(h.wm){h.armR.remove(h.wm);h.wm = null}
+    if(k){const [r2,l,c]=WP[k],m=new T.Mesh(new T.CylinderGeometry(r2,r2*1.4,l,8),M(c));m.position.set(0,-.84-l*.3,0);h.armR.add(m);h.wm = m}
+    if(h===P){wp = k;wpUses = k==="bottle"?3:99}
+  }
+  const buy = (k,label,price,msg) => [`${label}   $${price}`,()=>{if(money<price)return "Not enough cash.";money -= price;inv[k]++;SFX.coin();if(room&&room.npc)react(room.npc,"thanks",false,2200);return msg}];
+  const shopMenu = () => ({title:"Shop",rows:[buy("medkit","Medkit (+60 health)",30,"Medkit added to your pack."),buy("drink","Energy drink (+25 health)",10,"Cold and sugary."),buy("bat","Baseball bat",60,"Bat added to your pack."),buy("pipe","Steel pipe",45,"Pipe added to your pack.")]});
+  const packMenu = () => ({title:"Pack",note:wp?`Holding the ${wp}.`:"Hands free.",rows:[
+    [`Use a medkit (${inv.medkit})`,()=>{if(!inv.medkit)return "None left.";inv.medkit--;you.hp = Math.min(100,you.hp+60);SFX.win();return "Patched up."}],
+    [`Drink an energy drink (${inv.drink})`,()=>{if(!inv.drink)return "None left.";inv.drink--;you.hp = Math.min(100,you.hp+25);SFX.coin();return "That helped."}],
+    ...["bat","pipe","bottle"].map(k=>[`Hold the ${k} (${inv[k]})`,()=>{if(!inv[k])return "You don't have one.";setWeapon(k);witness("weapon",you);return `Holding the ${k}.`}]),
+    ["Put the weapon away",()=>{setWeapon(null);return "Hands free."}]]});
+  function drink(price,amt,name){if(money<price)return "Not enough cash.";money -= price;drunk = Math.min(60,drunk+amt);SFX.glass();react(room.npc,drunk>35?"drunk":"thanks",false,2600);return `You down the ${name}.`+(drunk>35?" The room sways.":"")}
+  const barMenu = () => ({title:"Bar",note:drunk>0?"You feel it.":"",rows:[["Beer   $8",()=>drink(8,18,"beer")],["Whiskey shot   $12",()=>drink(12,35,"shot")],["Water   $2",()=>{if(money<2)return "Not enough cash.";money -= 2;drunk = Math.max(0,drunk-20);return "Refreshing."}],["Take an empty bottle (free)",()=>{inv.bottle++;return "It might come in handy."}]]});
+  const jukeMenu = () => ({title:"Jukebox",rows:[["Blues shuffle",()=>{room.theme = "bar";return "Now playing."}],["Synth drive",()=>{room.theme = "city";return "Now playing."}],["Chiptune",()=>{room.theme = "arcade";return "Now playing."}]]});
+  const SYM = ["🍒","🍒","🍒","🔔","🔔","7","💎"];
+  function spin(){
+    if(money<10) return "Not enough cash."; money -= 10; const r3 = [0,0,0].map(()=>pick(SYM)); let win = 0;
+    if(r3[0]===r3[1]&&r3[1]===r3[2]) win = {"🍒":30,"🔔":60,"7":150,"💎":300}[r3[0]]; else if(r3.filter(x=>x==="🍒").length===2) win = 15;
+    money += win; if(win)SFX.win(); else SFX.lose(); react(room.npc,win?"win":"lose",false,2600); return `${r3.join(" ")}   ${win?"You won $"+win+"!":"No luck."}`;
+  }
+  function dice(side){
+    if(money<20) return "Not enough cash."; money -= 20; const d1 = 1+Math.random()*6|0, d2 = 1+Math.random()*6|0, s2 = d1+d2, w = (side==="high"&&s2>=8)||(side==="low"&&s2<=6);
+    if(w){money += 40;SFX.win()} else SFX.lose(); react(room.npc,w?"win":"lose",false,2600); return `Rolled ${d1}+${d2} = ${s2}. ${w?"You win $40!":"The house wins."}`;
+  }
+  const casinoMenu = () => ({title:"Casino",rows:[["Slots: spin   $10",spin],["Dice: $20 on HIGH (8 to 12)",()=>dice("high")],["Dice: $20 on LOW (2 to 6)",()=>dice("low")]]});
+  function timingGame(name){ // arcade: stop the marker on the +, three rounds
+    mbox.textContent = ""; let p = 0, d = 1, round = 0, score = 0; mk2(`${name}: stop the marker on the +`,"font-weight:700;margin-bottom:.6em");
+    const bar = mk2("","font-family:monospace;font-size:1.1rem;margin:.5em 0"), inf = mk2("Round 1","opacity:.8;margin-bottom:.5em");
+    gameId = setInterval(()=>{p += d*.045;if(p>1||p<0){d = -d;p = clamp(p,0,1)}const i=Math.round(p*20);bar.textContent = "["+Array.from({length:21},(_,k)=>k===i?"#":k===10?"+":"-").join("")+"]"},30);
+    mkBtn("STOP",()=>{
+      const e = Math.abs(p-.5); score += e<.06?3:e<.18?1:0; round++; SFX.bleep();
+      if(round>=3){clearInterval(gameId);const win=score*4;money += win;if(win)SFX.win();else SFX.lose();renderMenu(`Score ${score}/9. ${win?"Prize: $"+win:"No prize this time."}`)} else inf.textContent = `Round ${round+1}. Score ${score}`;
+    });
+    mkBtn("Quit",closeMenu); mbox.style.display = "block";
+  }
+  const arcadeMenu = () => ({title:"Arcade",note:"Each game costs $10.",rows:["NEON RACER","TIDE INVADERS","PIXEL PUNCH","SUNSET RUN"].map(g=>[`Play ${g}`,()=>{if(money<10)return "Not enough cash.";money -= 10;SFX.coin();timingGame(g);return false}])});
+  function runAct(a,n){
+    if(a==="shop") openMenu(shopMenu); else if(a==="bar") openMenu(barMenu); else if(a==="dealer") openMenu(casinoMenu); else if(a==="fight"){react(n,"fight");startFight(n)}
+  }
+
+  // venues: small interiors built far off the map; doors on the outside teleport you in
+  const gbox = (w,h,d,c,x,y,z,glow) => {const m=new T.Mesh(new T.BoxGeometry(w,h,d),glow?new T.MeshBasicMaterial({color:c}):new T.MeshLambertMaterial({color:c}));m.position.set(x,y,z);scene.add(m);return m};
+  function venue(key,ix,def){
+    const ox = 1600+ix*60, Rm = {key,ox,x0:ox-9,x1:ox+9,z0:-8,z1:8,theme:def.theme,spawn:[ox,4.2],npc:null};
+    gbox(18,.2,16,def.floor,ox,-.1,0); gbox(18,.2,16,0x15101f,ox,4.6,0).castShadow = true;
+    [-8.2,8.2].forEach(z=>{gbox(18.8,4.6,.4,def.wall,ox,2.3,z);solid.push([ox-9.4,ox+9.4,z-.2,z+.2])});
+    [-9.2,9.2].forEach(x=>{gbox(.4,4.6,16.8,def.wall,ox+x,2.3,0);solid.push([ox+x-.2,ox+x+.2,-8.4,8.4])});
+    gbox(16,.12,.12,def.neon,ox,4.3,-7.9,1); gbox(.12,.12,14,def.neon,ox-8.9,4.3,0,1); gbox(.12,.12,14,def.neon,ox+8.9,4.3,0,1);
+    rooms[key] = Rm; acts.push({room:Rm,x:ox,z:6.6,r:2,label:"Leave",run:()=>leave(Rm)}); return Rm;
+  }
+  const prop = (Rm,w,h,d,c,lx,lz,glow,sol) => {gbox(w,h,d,c,Rm.ox+lx,h/2,lz,glow);if(sol)solid.push([Rm.ox+lx-w/2,Rm.ox+lx+w/2,lz-d/2,lz+d/2])};
+  const staff = (Rm,role,name,lx,lz) => (Rm.npc = mkNpc(role,name,Rm.ox+lx,lz,"stand",{still:true}));
+  function enterRoom(Rm,out){st.out = out;room = Rm;st.x = Rm.spawn[0];st.z = Rm.spawn[1];st.face = 0;camYaw = 0;SFX.door();if(Rm.npc)react(Rm.npc,"greet",false,2400)}
+  function leave(Rm){st.x = st.out[0];st.z = st.out[1];room = null;st.face = Math.PI;camYaw = Math.PI;SFX.door()}
+  const door = (x,z,key,label) => {gbox(2.6,3.4,.25,0xffd36e,x,1.9,z+.15,1);acts.push({room:null,x,z:z+1.9,r:2.2,label,run:()=>enterRoom(rooms[key],[x,z+2.4])})};
+  const V = {
+    arcade:venue("arcade",0,{theme:"arcade",floor:0x1a1030,wall:0x2a1a4a,neon:0xff4f9a}), shop:venue("shop",1,{theme:"shop",floor:0x3a3a4a,wall:0x4a4a5a,neon:0x3ac8ff}),
+    casino:venue("casino",2,{theme:"casino",floor:0x4a1020,wall:0x2a0a18,neon:0xffd36e}), bar:venue("bar",3,{theme:"bar",floor:0x2a1a10,wall:0x3a2410,neon:0xff9a3c})
+  };
+  for(let i=0;i<4;i++){const lx = -6+i*4;prop(V.arcade,1.4,2.2,1,0x222244,lx,-7,0,true);gbox(1.1,.8,.06,[0xff4f9a,0x3ac8ff,0xffd36e,0x9a6bff][i],V.arcade.ox+lx,1.5,-6.45,1);acts.push({room:V.arcade,x:V.arcade.ox+lx,z:-5,r:1.8,label:"Play arcade games",run:()=>openMenu(arcadeMenu)})}
+  mkNpc("local","Pip",V.arcade.ox,0,"stand");
+  prop(V.shop,1.2,2.2,8,0x6a5a4a,-8,1,0,true); prop(V.shop,1.2,2.2,8,0x6a5a4a,8,1,0,true); prop(V.shop,6,1.1,1.2,0x8a6a4a,0,-4.6,0,true);
+  for(let i=0;i<6;i++){gbox(.5,.5,.5,[0xff4f9a,0x3ac8ff,0xffd36e,0x6ad48a,0x9a6bff,0xff9a3c][i],V.shop.ox-7.6,1.5,-2+i*1.2,1);gbox(.5,.5,.5,[0xff9a3c,0x9a6bff,0x6ad48a,0xffd36e,0x3ac8ff,0xff4f9a][i],V.shop.ox+7.6,1.5,-2+i*1.2,1)}
+  staff(V.shop,"clerk","Gus",0,-6); acts.push({room:V.shop,x:V.shop.ox,z:-3.2,r:2,label:"Browse the shop",run:()=>openMenu(shopMenu)});
+  for(const z of [-4,0,4]){prop(V.casino,1.2,2,1,0x2a2a4a,7.8,z,0,true);gbox(.06,.8,.9,0xffd36e,V.casino.ox+7.2,1.5,z,1);acts.push({room:V.casino,x:V.casino.ox+6,z,r:1.8,label:"Play the slots",run:()=>openMenu(casinoMenu)})}
+  prop(V.casino,4,.9,4,0x1a6a3a,0,-1,0,true); staff(V.casino,"dealer","Dealer Ivy",0,-4.2); acts.push({room:V.casino,x:V.casino.ox,z:2,r:2.2,label:"Play dice at the table",run:()=>openMenu(casinoMenu)}); mkNpc("local","Moe",V.casino.ox-5,3,"stand");
+  prop(V.bar,12,1.1,1.2,0x5a3a1a,0,-6,0,true); for(let i=0;i<5;i++) gbox(.5,.7,.5,0x2a1a10,V.bar.ox-4+i*2,.35,-4.7);
+  staff(V.bar,"barkeep","Mara",0,-7.3); prop(V.bar,1,2,1.2,0x3a1a4a,7.8,-2,0,true); gbox(.06,1.2,.8,0xff4f9a,V.bar.ox+7.25,1.3,-2,1);
+  acts.push({room:V.bar,x:V.bar.ox,z:-4.2,r:2.5,label:"Order a drink",run:()=>openMenu(barMenu)},{room:V.bar,x:V.bar.ox+6,z:-2,r:1.8,label:"Use the jukebox",run:()=>openMenu(jukeMenu)});
+  mkNpc("patron","Vic",V.bar.ox-4,2,"stand"); mkNpc("patron","Dot",V.bar.ox+3,3,"stand");
+  { const [x,z] = ctr(4,2); door(x,z+9,"arcade","Enter the arcade") }
+  { const [x,z] = ctr(1,3); tower(x,z,28,20,12,0x5a3a1a); sign("BAR","#ff9a3c",8,3,x,9,z+10.15); door(x,z+10,"bar","Enter the bar") }
+  { const [x,z] = ctr(5,3); tower(x,z,30,22,22,0x4a1020); sign("CASINO","#ffd36e",14,3.5,x,17,z+11.15); door(x,z+11,"casino","Enter the casino") }
+  { const [x,z] = ctr(3,5); tower(x,z,26,18,9,0x2a4a5a); sign("SHOP","#3ac8ff",9,3,x,7,z+9.15); door(x,z+9,"shop","Enter the shop") }
+  const mkHud = css => {const e=document.createElement("div");e.style.cssText = css+";position:fixed;pointer-events:none;display:none";document.body.appendChild(e);return e};
+  const mon = mkHud("z-index:6;left:max(14px,env(safe-area-inset-left));top:calc(max(14px,env(safe-area-inset-top)) + 3em);font-size:.8rem;text-shadow:0 1px 6px #000");
+  const ebar = mkHud("z-index:6;left:50%;transform:translateX(-50%);top:calc(max(14px,env(safe-area-inset-top)) + .4em);width:12em;font-size:.8rem;text-align:center"), ebn = document.createElement("div"), eb2 = document.createElement("div"), ef = document.createElement("div");
+  eb2.style.cssText = "height:.5em;border-radius:4px;background:#0008;overflow:hidden"; ef.style.cssText = "height:100%;width:100%;background:#ff6a5a"; eb2.appendChild(ef); ebar.append(ebn,eb2);
+  const fl = mkHud("z-index:7;inset:0;background:radial-gradient(circle,#ff000000 40%,#ff0000bb 100%);opacity:0"); fl.style.display = "block";
+
   /* touch button for enter / exit (the E key does the same) */
   const btn = document.createElement("button"); btn.textContent = "Enter / exit";
   btn.style.cssText = "position:fixed;z-index:6;right:max(16px,env(safe-area-inset-right));top:42%;min-width:6em;min-height:3em;border-radius:999px;border:1px solid #ffffff88;background:#ff4f9a99;color:#fff;font:inherit;display:none;touch-action:none";
@@ -460,6 +652,8 @@ export async function createGame(api){
   document.body.appendChild(btn);
   const pbtn = document.createElement("button"); pbtn.textContent = "Punch";
   pbtn.style.cssText = btn.style.cssText; pbtn.style.top = "calc(42% + 3.8em)"; pbtn.onpointerdown = e => {e.stopPropagation();punchReq = true}; document.body.appendChild(pbtn);
+  const kbtn = document.createElement("button"); kbtn.textContent = "Pack"; kbtn.style.cssText = btn.style.cssText; kbtn.style.top = "calc(42% + 7.6em)";
+  kbtn.onpointerdown = e => {e.stopPropagation();if(!menuOpen)openMenu(packMenu)}; document.body.appendChild(kbtn);
   const hpb = document.createElement("div"), hpf = document.createElement("div");
   hpb.style.cssText = "position:fixed;z-index:6;left:max(14px,env(safe-area-inset-left));top:calc(max(14px,env(safe-area-inset-top)) + 1.8em);width:9em;height:.55em;border-radius:4px;background:#0008;display:none;overflow:hidden";
   hpf.style.cssText = "height:100%;width:100%"; hpb.appendChild(hpf); document.body.appendChild(hpb);
@@ -469,11 +663,15 @@ export async function createGame(api){
     camYaw += In.lx*.004*sens; pitch = clamp(pitch+In.ly*.003*sens,.05,1.15); In.lx = In.ly = 0;
     const K = (a,b) => keys.has(a)||keys.has(b);
     let mx = (K("KeyD","ArrowRight")?1:0)-(K("KeyA","ArrowLeft")?1:0)+joy.x, my = (K("KeyW","ArrowUp")?1:0)-(K("KeyS","ArrowDown")?1:0)+joy.y;
+    if(drunk>0){drunk -= dt;mx += Math.sin(tm*2.3)*.35;camYaw += Math.sin(tm*1.1)*dt*.5} // tipsy wobble
+    if(menuOpen){mx = my = 0}
     const l = Math.hypot(mx,my); if(l>1){mx/=l;my/=l}
     let press = edge("KeyE"); if(actFlag){press = true;actFlag = false}
-    const pun = edge("KeyF")||punchReq; punchReq = false;
+    const pun = (edge("KeyF")||punchReq)&&!menuOpen; punchReq = false;
+    blocking = keys.has("KeyQ")&&!st.veh&&!menuOpen; if(edge("KeyH")&&st.veh){SFX.horn();witness("honk",st.veh)}
+    if(edge("KeyI")&&!st.veh&&!talk&&!menuOpen) openMenu(packMenu); if(menuOpen) press = false;
     for(let i=0;i<3;i++) if(edge("Digit"+(i+1))) choose(i);
-    if(edge("KeyG")&&!st.veh&&!talk) waveT = 2.2;
+    if(edge("KeyG")&&!st.veh&&!talk){waveT = 2.2;let w3 = 0;npcs.forEach(n=>{if(w3<2&&!n.gone&&!n.fightT&&n.down<=0&&n.wave<=0&&Math.hypot(n.x-st.x,n.z-st.z)<8){w3++;n.wave = 2.2;react(n,"wave",false,2000)}})}
     speak = Math.max(0,speak-dt); waveT = Math.max(0,waveT-dt); punchT = Math.max(0,punchT-dt); hurtT = Math.max(0,hurtT-dt); you.hp = Math.min(100,you.hp+dt*1.2);
     if(talk){
       mx = my = 0; st.face = lerpA(st.face,Math.atan2(talk.n.x-st.x,-(talk.n.z-st.z)),1-Math.exp(-dt*8));
@@ -481,13 +679,15 @@ export async function createGame(api){
       else if(talk.wait>0){
         talk.wait -= dt;
         if(talk.wait<=0){
-          if(talk.next===null) endTalk();
+          if(talk.next===null){const a=talk.act,n2=talk.n;endTalk();if(a)runAct(a,n2)}
           else {talk.node = talk.next;const nd = TALK[talk.n.role][talk.node];say(talk.n,nd.say,60000);showChoices(nd.o)}
         }
       }
     }
     const tn = !st.veh&&!talk ? npcs.find(n=>!n.gone&&n.madT<=0&&!n.fightT&&!n.flee&&n.down<=0&&Math.hypot(n.x-st.x,n.z-st.z)<3) : null;
-    if(press&&!talk){ if(st.veh) exit(); else if(tn) startTalk(tn); else enter() }
+    const ka = !st.veh&&!talk&&!menuOpen ? acts.find(a=>a.room===room&&Math.hypot(a.x-st.x,a.z-st.z)<a.r) : null;
+    const ko = !st.veh&&!talk&&!menuOpen ? npcs.find(n=>n.ko&&n.down>1&&!n.robbed&&Math.hypot(n.x-st.x,n.z-st.z)<2.2) : null;
+    if(press&&!talk){ if(st.veh) exit(); else if(tn) startTalk(tn); else if(ka) ka.run(); else if(ko) loot(ko); else enter() }
     if(pun) punch();
     if(st.veh){
       if(!looked) camYaw = lerpA(camYaw,st.veh.h,1-Math.exp(-dt*2));
@@ -502,28 +702,35 @@ export async function createGame(api){
       }
     } else walk(mx,my,dt);
     cars.forEach(c=>c.ai&&aiCar(c,dt)); npcs.forEach(n=>updNpc(n,dt)); fxUpdate(dt); anims.forEach(f=>f(tm));
-    const c = st.veh, tx = c?c.x:st.x, tz = c?c.z:st.z, dist = c?10:6.5, th = c?1.4:1.7, cp = Math.cos(pitch), sh = camShake;
+    const c = st.veh, tx = c?c.x:st.x, tz = c?c.z:st.z, dist = c?10:room?4.2:6.5, th = c?1.4:1.7, cp = Math.cos(pitch), sh = camShake;
     you.x = tx; you.z = tz; you.top = c?3:2.7; camShake = Math.max(0,camShake-dt*1.5);
     cam.position.set(tx-Math.sin(camYaw)*dist*cp+(Math.random()-.5)*sh*1.2,Math.max(.6,th+dist*Math.sin(pitch))+(Math.random()-.5)*sh,tz+Math.cos(camYaw)*dist*cp);
+    if(room){cam.position.x = clamp(cam.position.x,room.x0+.5,room.x1-.5);cam.position.z = clamp(cam.position.z,room.z0+.5,room.z1-.5);cam.position.y = Math.min(cam.position.y,4.2)}
     cam.lookAt(tx,th,tz); cam.fov = 62+(c?Math.abs(c.v)*.5:0); cam.updateProjectionMatrix();
     sun.position.set(tx-72,58,tz-43); sun.target.position.set(tx,0,tz);
-    const nc = nearest(), nearC = !c && Math.hypot(nc.x-st.x,nc.z-st.z)<5;
-    btn.textContent = c?"Exit car":tn?"Talk":nearC?"Enter car":"Action";
-    btn.style.display = on&&!talk&&scheme()!=="kbm" ? "block" : "none";
-    pbtn.style.display = on&&!talk&&!c&&scheme()!=="kbm" ? "block" : "none";
-    hpb.style.display = on ? "block" : "none"; hpf.style.width = you.hp+"%"; hpf.style.background = you.hp>40?"#6ad48a":"#ff4040";
-    info.textContent = talk ? "Pick a reply (tap it, or press 1 to 3). E to leave."
-      : c ? `Driving at ${Math.round(Math.abs(c.v)*3.6)} km/h, car ${Math.round(c.hp)}%. Press E to get out.`
-      : tn ? `Press E to talk to ${tn.name}. F punches.` : nearC ? "Press E to get in." : "Walk up to someone or a car, then press E. G waves, F punches.";
+    const nc = nearest(), nearC = !c && !room && Math.hypot(nc.x-st.x,nc.z-st.z)<5;
+    btn.textContent = c?"Exit car":ka?"Use":ko?"Search":tn?"Talk":nearC?"Enter car":"Action";
+    btn.style.display = on&&!talk&&!menuOpen&&scheme()!=="kbm" ? "block" : "none";
+    pbtn.style.display = kbtn.style.display = on&&!talk&&!menuOpen&&!c&&scheme()!=="kbm" ? "block" : "none";
+    hpb.style.display = mon.style.display = on ? "block" : "none"; hpf.style.width = you.hp+"%"; hpf.style.background = you.hp>40?"#6ad48a":"#ff4040";
+    mon.textContent = `$${money}${wp?"  holding the "+wp:""}${drunk>0?"  tipsy":""}`;
+    const fo = npcs.find(n=>n.fightT>0&&!n.gone); ebar.style.display = on&&fo ? "block" : "none"; if(fo){ebn.textContent = fo.name;ef.style.width = Math.max(0,fo.hp/60*100)+"%"}
+    flashT = Math.max(0,flashT-dt); fl.style.opacity = Math.min(.55,flashT*1.5);
+    setTheme(room?room.theme:"city"); tension = fo?1:0; engine(!!c,c?Math.abs(c.v):0);
+    const what = ka?ka.label:ko?"Search the knocked-out person":tn?`Talk to ${tn.name}`:nearC?"Get in the car":"";
+    info.textContent = menuOpen ? "" : talk ? "Pick a reply (tap it, or press 1 to 3). E to leave."
+      : c ? `Driving at ${Math.round(Math.abs(c.v)*3.6)} km/h, car ${Math.round(c.hp)}%. E to get out, H honks.`
+      : what ? `Press E: ${what}. F punches, Q blocks, I opens your pack.` : "Walk up to someone, a door or a car, then press E. G waves, F punches, Q blocks, I pack.";
     placeBubbles(); R.render(scene,cam);
   }
   reset();
   return {
     frame,
-    show(v){on = v; cvs.style.visibility = v?"visible":"hidden"; if(!v){btn.style.display = pbtn.style.display = hpb.style.display = "none"; clearUI()}},
-    getSave:()=>({x:st.x,z:st.z,face:st.face,yaw:camYaw,car:cars.indexOf(st.veh)<5?cars.indexOf(st.veh):-1,cars:cars.slice(0,5).map(c=>[c.x,c.z,c.h])}),
+    show(v){on = v; cvs.style.visibility = v?"visible":"hidden"; if(!v){btn.style.display = pbtn.style.display = kbtn.style.display = hpb.style.display = mon.style.display = ebar.style.display = "none"; fl.style.opacity = 0; closeMenu(); clearUI(); setTheme(""); engine(false,0)} else setTheme("city")},
+    getSave:()=>({money,inv,wp,hp:you.hp,x:room?st.out[0]:st.x,z:room?st.out[1]:st.z,face:st.face,yaw:camYaw,car:cars.indexOf(st.veh)<5?cars.indexOf(st.veh):-1,cars:cars.slice(0,5).map(c=>[c.x,c.z,c.h])}),
     setSave(sv){
       reset(); if(!sv||sv.x===undefined) return;
+      if(sv.money!==undefined){money = sv.money;Object.assign(inv,sv.inv||{});setWeapon(sv.wp||null);you.hp = sv.hp||100}
       st.x = sv.x; st.z = sv.z; st.face = sv.face||0; camYaw = sv.yaw||0;
       (sv.cars||[]).forEach((c,i)=>{if(cars[i]){cars[i].x=c[0];cars[i].z=c[1];cars[i].h=c[2];place(cars[i])}});
       if(sv.car>=0&&cars[sv.car]){st.veh=cars[sv.car];pl.visible=false}
