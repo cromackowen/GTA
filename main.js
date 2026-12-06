@@ -17,7 +17,7 @@ const show = (s,on=true) => $(s).classList.toggle("hidden",!on);
 const store = {get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let tt; const toast = m => {const e=$("#toast");e.textContent=m;e.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>e.style.opacity=0,3500)};
 const DEF = {scheme:"auto",sens:1,vol:.7,ui:1,q:"high"};
-let S = {...DEF,...store.get("nt.s")}, state = "gate", ac, master, mus, aud, synthed = false, T0 = 0;
+let S = {...DEF,...store.get("nt.s")}, state = "gate", ac, master, mus, aud, synthed = false, T0 = 0, titleAt = 29; // title reveal time: 29 s for the built-in score, 32 s when intro.mp3 plays (matches its vocal entry)
 const scheme = () => S.scheme!=="auto" ? S.scheme : matchMedia("(pointer:coarse)").matches ? "touch" : "kbm";
 
 /* ---------- Intro scene (original art, drawn live) ---------- */
@@ -167,7 +167,7 @@ $("#begin").onclick = () => {
     master = ac.createGain(); master.gain.value = S.vol; master.connect(ac.destination);
     mus = ac.createGain(); mus.connect(master);
     aud = new Audio("assets/intro.mp3"); ac.createMediaElementSource(aud).connect(mus);
-    aud.play().catch(synth);
+    aud.play().then(()=>{titleAt = 32}).catch(synth);
   }catch(e){console.warn(e)}
   state = "intro"; T0 = performance.now(); show("#gate",false); show("#skip");
 };
@@ -282,7 +282,7 @@ function frame(now){
   if(state==="gate") scene(0,.6);
   else if(state==="intro"){
     const t = (now-T0)/1000; scene(t,Math.max(0,1-t/3)); caption(t);
-    if(t>DUR*.725) show("#menu");
+    if(t>titleAt) show("#menu");
     if(t>=DUR) endIntro(false);
   }
   else if(state==="menu"||state==="load") scene(30+Math.sin(now/7000)*3);
