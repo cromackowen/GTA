@@ -178,7 +178,7 @@ $("#begin").onclick = () => {
 };
 function endIntro(skipped){
   if(state!=="intro") return;
-  if(skipped) fadeMusic(.7);
+  if(skipped&&titleAt!==32) fadeMusic(.7); // with your track, skipping the intro lets the music carry on into the menu
   state = "menu"; $("#menu").classList.remove("solo"); show("#menu"); show("#skip",false); $("#cap").style.opacity=0; show("#burger"); refreshMenu();
 }
 addEventListener("pointerdown",()=>endIntro(true),true);
@@ -231,7 +231,7 @@ let game = null, gameFailed = false;
 async function startGame(cont){
   const sv = cont && store.get("nt.save");
   px = sv?.px||0; py = sv?.py||0; yaw = sv?.yaw||0;
-  show("#menu",false); show("#burger");
+  show("#menu",false); show("#burger"); if(aud) fadeMusic(1.5); // menu music fades out when the game starts
   if(!game && !gameFailed){
     state = "load"; toast("Loading the city...");
     try{game = await (await import("./game.js")).createGame({keys,joy,In,S:()=>S,scheme,info:$("#info"),audio:()=>({ac,master})})}
