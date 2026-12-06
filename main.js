@@ -161,13 +161,18 @@ function fadeMusic(s){
   mus.gain.cancelScheduledValues(n); mus.gain.setValueAtTime(mus.gain.value,n); mus.gain.linearRampToValueAtTime(0,n+s);
   setTimeout(()=>aud&&aud.pause(),s*1000);
 }
+// look for your licensed track under a few likely names (the page loads before you tap, so this is ready in time)
+const TRACKS = ["assets/intro.mp3","assets/intro-trimmed.mp3","intro.mp3","intro-trimmed.mp3"]; let trackUrl = TRACKS[0];
+(async()=>{let found = null;for(const u of TRACKS){try{const r=await fetch(u,{method:"HEAD",cache:"no-store"});if(r.ok){found = u;break}}catch{}}trackUrl = found})();
 $("#begin").onclick = () => {
   try{
     ac = new (window.AudioContext||window.webkitAudioContext)(); ac.resume(); // must happen inside the tap (iOS)
     master = ac.createGain(); master.gain.value = S.vol; master.connect(ac.destination);
     mus = ac.createGain(); mus.connect(master);
-    aud = new Audio("assets/intro.mp3"); ac.createMediaElementSource(aud).connect(mus);
-    aud.play().then(()=>{titleAt = 32}).catch(synth);
+    if(trackUrl){
+      aud = new Audio(trackUrl); aud.preload = "auto"; ac.createMediaElementSource(aud).connect(mus);
+      aud.play().then(()=>{titleAt = 32}).catch(e=>{toast("Couldn't play "+trackUrl+" ("+(e&&e.name||"error")+"), so the built-in score is playing.");synth()});
+    } else {toast("Couldn't find intro.mp3 in the assets folder, so the built-in score is playing.");synth()}
   }catch(e){console.warn(e)}
   state = "intro"; T0 = performance.now(); show("#gate",false); show("#skip");
 };
