@@ -61,8 +61,8 @@ export async function createGame(api){
   const sg = sk.getContext("2d"), gr = sg.createLinearGradient(0,0,0,256);
   [[0,"#1b0b46"],[.55,"#c2328f"],[.85,"#ff7a5a"],[1,"#ffc060"]].forEach(([p,c])=>gr.addColorStop(p,c));
   sg.fillStyle = gr; sg.fillRect(0,0,2,256);
-  scene.background = new T.CanvasTexture(sk); scene.fog = new T.FogExp2(0xd05a7a,.0032);
-  scene.add(new T.HemisphereLight(0xffa070,0x2a1050,.9));
+  const skTex = new T.CanvasTexture(sk); scene.background = skTex; scene.fog = new T.FogExp2(0xd05a7a,.0032);
+  const hemi = new T.HemisphereLight(0xffa070,0x2a1050,.9); scene.add(hemi);
   const sun = new T.DirectionalLight(0xffb080,.85); scene.add(sun,sun.target);
   if(S().q==="high"){ // real sun shadows follow the player (High graphics only)
     R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; sun.castShadow = true; sun.shadow.mapSize.set(2048,2048);
@@ -80,13 +80,13 @@ export async function createGame(api){
   const wg = wc.getContext("2d"); wg.fillStyle = "#000"; wg.fillRect(0,0,128,128);
   for(let y=0;y<8;y++) for(let x=0;x<8;x++) if(!(x===0&&y===7)&&r()<.35){wg.fillStyle=r()<.8?"#ffc878":"#ff7ab0";wg.fillRect(x*16+4,y*16+4,8,9)}
   const wt = new T.CanvasTexture(wc); wt.wrapS = wt.wrapT = T.RepeatWrapping; wt.magFilter = T.NearestFilter;
-  function tower(x,z,w,d,h,col){
+  function tower(x,z,w,d,h,col,lite){
     const g = new T.BoxGeometry(w,h,d), uv = g.attributes.uv, D = [[d,h],[d,h],[0,0],[0,0],[w,h],[w,h]];
     for(let f=0;f<6;f++) for(let v=0;v<4;v++){const i=f*4+v;uv.setXY(i,uv.getX(i)*D[f][0]/24,uv.getY(i)*D[f][1]/24)}
     const m = new T.Mesh(g,new T.MeshLambertMaterial({color:col,emissive:0xffffff,emissiveMap:wt}));
-    m.position.set(x,h/2+.15,z); m.castShadow = m.receiveShadow = true; scene.add(m); solid.push([x-w/2,x+w/2,z-d/2,z+d/2]);
+    m.position.set(x,h/2+.15,z); m.castShadow = m.receiveShadow = true; scene.add(m); solid.push([x-w/2,x+w/2,z-d/2,z+d/2,h]);
     const roof = (bw,bh,bd,c,px,py,pz) => {const q=new T.Mesh(new T.BoxGeometry(bw,bh,bd),new T.MeshLambertMaterial({color:c}));q.position.set(px,py,pz);q.castShadow = true;scene.add(q)};
-    for(let i=0;i<2;i++) roof(2+r()*3,1.5,2+r()*3,0x2a2040,x+(r()-.5)*w*.6,h+.9,z+(r()-.5)*d*.6); // rooftop units
+    if(!lite) for(let i=0;i<2;i++) roof(2+r()*3,1.5,2+r()*3,0x2a2040,x+(r()-.5)*w*.6,h+.9,z+(r()-.5)*d*.6); // rooftop units
     if(h>45) roof(.3,10,.3,0x888899,x,h+5.1,z); // antenna
   }
   const LM = {"2,2":1,"4,2":1,"2,4":1,"4,4":1,"1,3":1,"5,3":1,"3,5":1}; // landmark blocks (built below)
@@ -185,7 +185,7 @@ export async function createGame(api){
   const st = {x:0,z:0,face:0,veh:null}; let camYaw = 0, pitch = .3, walkT = 0, prevE = false, actFlag = false, on = false;
   function reset(){
     st.x = -26; st.z = 10; st.face = -Math.PI/2; st.veh = null; pl.visible = true; camYaw = -Math.PI/2; pitch = .3;
-    you.hp = 100; money = 100; drunk = 0; room = null; Object.keys(inv).forEach(k=>{inv[k] = 0}); setWeapon(null); closeMenu(); START.forEach(([x,z,h],i)=>{const c=cars[i];Object.assign(c,{x,z,h,v:0,hp:100,wreck:false,burn:0,shake:0});c.body.material.color.copy(c.col);c.body.scale.y = 1;place(c)});
+    you.hp = 100; money = 100; drunk = 0; room = null; Object.keys(inv).forEach(k=>{inv[k] = 0}); setWeapon(null); closeMenu(); resetWorld(); START.forEach(([x,z,h],i)=>{const c=cars[i];Object.assign(c,{x,z,h,v:0,hp:100,wreck:false,burn:0,shake:0});c.body.material.color.copy(c.col);c.body.scale.y = 1;place(c)});
   }
   function collide(o,rad){
     let hit = false;
@@ -196,17 +196,29 @@ export async function createGame(api){
         hit = true;
       }
     }
-    if(Math.abs(o.x)<800){o.x = clamp(o.x,-B,B);o.z = clamp(o.z,-B,B)} return hit;
+    if(Math.abs(o.x)<1200) limit(o); return hit;
   }
   const nearest = () => cars.reduce((b,c)=>Math.hypot(c.x-st.x,c.z-st.z)<Math.hypot(b.x-st.x,b.z-st.z)?c:b);
   function enter(){
     const c = nearest(); if(Math.hypot(c.x-st.x,c.z-st.z)>=5||Math.abs(c.v)>=4||c.wreck) return;
     if(c.ai){const d=driverOf(c);outAt(c,d);d.car = null;c.ai = null;c.driver = null;startFight(d);d.bark = 3;react(d,"stole");witness("scared",d)} // stealing a moving car's seat starts a fight
-    st.veh = c; pl.visible = false; c.v = 0;
+    st.veh = c; pl.visible = c.kind==="bike"||c.kind==="ski"; c.v = 0;
   }
-  function exit(){const c=st.veh;st.x=c.x+Math.cos(c.h)*2.4;st.z=c.z+Math.sin(c.h)*2.4;st.veh=null;c.v=0;pl.visible=true;collide(st,.5)}
+  function exit(force){
+    const c = st.veh, k = c.kind;
+    if(k==="jet"&&!force&&(c.y>.6||Math.abs(c.v)>8)){say(you,"I need to land and stop first.",2500);return}
+    let ok = false;
+    for(const rd of [2.8,4.5,6]){
+      for(const [dx,dz] of [[Math.cos(c.h),Math.sin(c.h)],[-Math.cos(c.h),-Math.sin(c.h)],[Math.sin(c.h),-Math.cos(c.h)],[-Math.sin(c.h),Math.cos(c.h)]]){
+        const x = c.x+dx*rd, z = c.z+dz*rd; if((k==="boat"||k==="ski")&&!force&&!landAt(x,z)) continue; st.x = x; st.z = z; ok = true; break;
+      }
+      if(ok) break;
+    }
+    if(!ok){say(you,"I can't get out in open water.",2500);return}
+    st.veh = null; c.v = 0; pl.visible = true; collide(st,.5);
+  }
   function walk(mx,my,dt){
-    const run = keys.has("ShiftLeft")||keys.has("ShiftRight"), sp = run?9:5.5;
+    const run = keys.has("ShiftLeft")||keys.has("ShiftRight"), sp = run?9:sneak?2.6:5.5;
     const vx = Math.cos(camYaw)*mx+Math.sin(camYaw)*my, vz = Math.sin(camYaw)*mx-Math.cos(camYaw)*my, m = Math.hypot(vx,vz);
     st.x += vx*sp*dt; st.z += vz*sp*dt; collide(st,.5);
     if(m>.05) st.face = lerpA(st.face,Math.atan2(vx,-vz),1-Math.exp(-dt*12));
@@ -214,6 +226,7 @@ export async function createGame(api){
     pl.position.set(st.x,.15,st.z); pl.rotation.y = -st.face;
   }
   function drive(c,mx,my,dt){
+    if(c.kind&&c.kind!=="car") return driveX(c,mx,my,dt);
     c.v += my*(my>0?18:26)*dt; c.v *= Math.max(0,1-.6*dt);
     if(Math.abs(my)<.05) c.v *= Math.max(0,1-1.2*dt);
     c.v = clamp(c.v,-9,32); c.h += mx*dt*1.9*clamp(c.v/6,-1,1);
@@ -229,7 +242,7 @@ export async function createGame(api){
   const pick = a => a[Math.random()*a.length|0];
   const shirts = [0x3ac8ff,0xffb03a,0x9a6bff,0x6ad48a,0xf2f2ff,0xff6a5a], hairs = [0x1a1020,0x4a2a18,0xc8a060,0x808080];
   function mkNpc(role,name,x,z,base,extra){
-    const h = human(mkStyle()); scene.add(h.g);
+    const h = human((extra&&extra.sty)||mkStyle()); scene.add(h.g);
     const n = Object.assign({h,x,z,face:0,role,name,mode:base,base,top:2.7,bark:3+Math.random()*8,greet:false,wave:0,madT:0,chase:false,hit:false,gone:false,hp:60,hx:x,hz:z,wt:0,tx:x,tz:z,gest:0,fightT:0,flee:0,down:0,hitT:0,grudge:false,atk:0},extra);
     npcs.push(n); return n;
   }
@@ -303,6 +316,7 @@ export async function createGame(api){
   // speech bubbles (DOM elements pinned to characters) and reply choices
   function say(who,text,ms=4000,mad=false){
     if(mad&&who.h){who.h.ex = "shout";who.h.exT = 1.4}
+    if(who===you){if(talk)speakLine(you,text,true)} else if(who.h) speakLine(who,text,ms>=30000);
     let b = bubbles.find(b=>b.who===who);
     if(!b){const el=document.createElement("div");el.style.cssText="position:fixed;z-index:8;left:0;top:0;max-width:15em;padding:.4em .7em;border-radius:14px;background:#0b0618ee;color:#fff;font-size:.85rem;line-height:1.3;pointer-events:none;border:1px solid;transform:translate(-50%,-100%)";document.body.appendChild(el);b = {who,el};bubbles.push(b)}
     b.el.textContent = ""; const nm = document.createElement("b"); nm.textContent = who.name+": "; b.el.append(nm,document.createTextNode(text));
@@ -341,7 +355,8 @@ export async function createGame(api){
   const hbx = (c,o) => [c.x+Math.sin(c.h)*o, c.z-Math.cos(c.h)*o]; // car hitbox = three circles along the car
   function carHit(c){
     let hit = false;
-    for(const o of [-1.5,0,1.5]){const [x,z]=hbx(c,o), q={x,z};if(collide(q,1.15)){c.x += q.x-x;c.z += q.z-z;hit = true}}
+    const hb = c.kind==="bike"?[0]:[-1.5,0,1.5], hr = c.kind==="bike"?.7:1.15;
+    for(const o of hb){const [x,z]=hbx(c,o), q={x,z};if(collide(q,hr)){c.x += q.x-x;c.z += q.z-z;hit = true}}
     return hit;
   }
   function carVsCar(a,b){
@@ -379,7 +394,7 @@ export async function createGame(api){
     });
   }
   function dmg(c,a,x,z){ // car damage: dents darken the paint, smoke under 45%, fire under 22%, explosion at 0
-    if(c.wreck||a<1) return; SFX.crash(Math.min(1,a/30)); c.hp = Math.max(0,c.hp-a); c.shake = .5;
+    if(c.wreck||a<1||c.kind==="bike") return; if(c.kind==="tank") a *= .35; SFX.crash(Math.min(1,a/30)); c.hp = Math.max(0,c.hp-a); c.shake = .5;
     for(let i=0;i<6;i++) emit("spark",x,.8,z);
     const k = c.hp/100; c.body.material.color.copy(c.col).multiplyScalar(.35+.65*k); c.body.scale.y = .8+.2*k;
     if(c.hp<=0) boom(c);
@@ -388,33 +403,34 @@ export async function createGame(api){
     SFX.boom(); const had = !!c.ai; c.wreck = true; c.burn = 40; c.ai = null; c.angryT = 0; c.v = 0; c.body.material.color.set(0x151515);
     for(let i=0;i<26;i++){emit("fire",c.x,1,c.z);emit("smoke",c.x,1,c.z)}
     if(had||c.driver){const d=driverOf(c);outAt(c,d);d.flee = 7;d.madT = 0;d.fightT = 0;say(d,"My car!!",3000,true)}
-    if(st.veh===c){exit();hurtPlayer(30);camShake = 1}
+    if(st.veh===c){exit(true);hurtPlayer(30);camShake = 1}
     npcs.forEach(n=>{if(!n.gone&&!n.down&&!n.fightT&&Math.hypot(n.x-c.x,n.z-c.z)<9)n.flee = 5});
   }
   function hurtPlayer(a){
+    if(armor) a *= .5;
     if(blocking&&!st.veh){a *= .3;SFX.click()} else {P.ex = "hurt";P.exT = .7;hurtT = .35;SFX.hurt();flashT = .35}
     you.hp = Math.max(0,you.hp-a);camShake = Math.max(camShake,blocking?.1:.3);if(you.hp<=0)knockout();
   }
   function knockout(){
     you.hp = 100; npcs.forEach(n=>{n.fightT = 0;n.madT = 0;n.chase = false});
-    if(st.veh) exit(); st.x = -26; st.z = 10; say(you,"I blacked out and woke up back at the plaza.",4500);
+    if(st.veh) exit(true); st.x = -26; st.z = 10; say(you,"I blacked out and woke up back at the plaza.",4500);
   }
   function startFight(n,join=true){
     n.fightT = 14; n.madT = 0; n.chase = false; n.flee = 0; n.bark = 0; n.atk = .6; n.gone = false;
     if(!n.wk&&Math.random()<.3){n.wk = pick(["bat","pipe","bottle"]);setWeapon(n.wk,n.h)}
     if(join) npcs.forEach(o=>{
-      if(o===n||o.gone||o.fightT>0||o.down>0||Math.hypot(o.x-n.x,o.z-n.z)>16) return;
+      if(o===n||o.sol||o.gone||o.fightT>0||o.down>0||Math.hypot(o.x-n.x,o.z-n.z)>16) return;
       if(!o.car&&Math.random()<.5&&npcs.filter(q=>q.fightT>0).length<4){o.fightT = 10;o.atk = 1;say(o,"Get them!",2000,true)} else o.flee = 5; // friends join, others run
     });
   }
   function hitNpc(n,a,dx,dz){
     n.hp -= a; n.x += dx*.8; n.z += dz*.8; n.h.ex = "hurt"; n.h.exT = .7; n.hitT = .35; SFX.punch();
     if(n.hp<=0){n.down = 12;n.ko = true;n.fightT = 0;n.hp = 50;n.cash = n.cash ?? (10+Math.random()*50|0);witness("ko",n)}
-    else if(!n.fightT&&n.down<=0){react(n,wp?"weaponhit":"punched");startFight(n);n.bark = 2.5}
+    else if(n.sol){alertAll(30)} else if(!n.fightT&&n.down<=0){react(n,wp?"weaponhit":"punched");startFight(n);n.bark = 2.5}
   }
   function runOver(n){n.down = 3.5;n.grudge = true;n.hp -= 15;n.fightT = 0;n.flee = 0;react(n,"ran",true,1800)}
   function punch(){
-    if(punchT>0||st.veh||talk||menuOpen) return; punchT = .45; let best = null, bd = 2.6; SFX.swing();
+    if(menuOpen||talk) return; if(st.veh){if(st.veh.kind==="tank")fireTank();return} if(wp&&GUNS[wp]){fireGun();return} if(punchT>0) return; punchT = .45; let best = null, bd = 2.6; SFX.swing();
     npcs.forEach(n=>{const d=Math.hypot(n.x-st.x,n.z-st.z);if(!n.gone&&n.down<=0&&d<bd){bd = d;best = n}});
     if(best){const dx=best.x-st.x,dz=best.z-st.z;st.face = Math.atan2(dx,-dz);hitNpc(best,wp?WP[wp][3]:22,dx/bd,dz/bd);if(wp==="bottle"&&--wpUses<=0){SFX.glass();inv.bottle = Math.max(0,inv.bottle-1);setWeapon(null)}}
   }
@@ -426,11 +442,13 @@ export async function createGame(api){
   const calm = n => {if(n.base==="walk")snapRing(n);else{n.hx = n.x;n.hz = n.z}};
 
   function updNpc(n,dt){
+    lifeTick(n,dt);
     const px = st.veh?st.veh.x:st.x, pz = st.veh?st.veh.z:st.z, dx = px-n.x, dz = pz-n.z, d = Math.hypot(dx,dz), toP = Math.atan2(dx,-dz), kf = 1-Math.exp(-dt*8);
     n.h.g.visible = !n.gone && d<170; if(!n.h.g.visible) return;
     n.h.fg.visible = d<28; let mode = n.mode, spd = 0; n.bark -= dt;
     if(st.veh && Math.abs(st.veh.v)>5 && d<3.2 && n.madT<=0 && n.mode!=="talk" && n.down<=0 && !n.fightT){n.madT = 1.6;n.hit = true;n.bark = 0} // jumped out of the way
-    if(n.down>0){
+    if(n.sol&&n.down<=0&&n.hitT<=0&&n.flee<=0){const sr = solAI(n,dt,d,toP,kf);mode = sr[0];spd = sr[1]}
+    else if(n.down>0){
       n.down -= dt; mode = "fall";
       if(n.down<=0){n.ko = false;if(n.robbed){n.robbed = false;react(n,"robbed",true,3200);startFight(n,false)}else if(n.grudge){n.grudge = false;startFight(n,false)}else n.flee = 5}
     } else if(n.hitT>0){n.hitT -= dt;mode = "hit"}
@@ -453,7 +471,11 @@ export async function createGame(api){
       if(n.car&&!st.veh&&d<3&&n.madT<7) startFight(n); // stay close to an angry driver and it turns physical
       if(n.bark<=0){if(n.hit)say(n,"Watch it!",2800,true);else react(n,"crashed",true,2800);n.bark = 3.5}
       if(n.madT<=0){const was = n.hit;n.hit = false;if(!was){if(n.car)n.gone = true;else{say(n,pick(CALM),2500);calm(n)}}}
-    } else if(n.mode==="talk"){mode = "talk";n.face = lerpA(n.face,toP,kf)}
+    } else if(n.go){
+      const gx = n.go.x-n.x, gz = n.go.z-n.z, gd = Math.hypot(gx,gz); n.face = lerpA(n.face,Math.atan2(gx,-gz),kf);
+      if(gd<1.2){const cb = n.go.cb;n.go = null;if(cb)cb()} else {n.x += gx/gd*1.8*dt;n.z += gz/gd*1.8*dt;collide(n,.4);mode = "walk";spd = 1.8}
+    } else if(n.sleepP){mode = "fall"}
+    else if(n.mode==="talk"){mode = "talk";n.face = lerpA(n.face,toP,kf)}
     else {
       if(!n.greet&&d<7){n.greet = true;n.wave = 2.2;say(n,pick(["Hey there!","Evening!","Nice night, huh?"]),2200)}
       if(n.wave>0){n.wave -= dt;mode = "wave";n.face = lerpA(n.face,toP,kf)}
@@ -477,7 +499,7 @@ export async function createGame(api){
   const AU = api.audio ? api.audio() : null, AC = AU&&AU.ac;
   let money = 100, drunk = 0, wp = null, wpUses = 0, blocking = false, room = null, menuOpen = false, menuFn = null, gameId = 0, flashT = 0;
   let sfxG = null, musG = null, padF = null, theme = "", songD = null, step = 0, nextT = 0, tension = 0, engO = null, engF = null, engG = null, nbuf = null;
-  const inv = {medkit:0,drink:0,bat:0,pipe:0,bottle:0}, acts = [], rooms = {};
+  const inv = {medkit:0,drink:0,bat:0,pipe:0,bottle:0,pass:0,basekey:0,fries:0,parcel:0,envelope:0,pistol:0,rifle:0,ammo:0,vest:0}, acts = [], rooms = {};
   if(AC){
     sfxG = AC.createGain(); sfxG.gain.value = .9; sfxG.connect(AU.master); musG = AC.createGain(); musG.gain.value = .55; musG.connect(AU.master);
     padF = AC.createBiquadFilter(); padF.type = "lowpass"; padF.frequency.value = 1100; padF.connect(musG);
@@ -515,6 +537,7 @@ export async function createGame(api){
     arcade:{bpm:138,ch:[[110,[220,261.6,329.6,440]],[87.3,[174.6,220,261.6,349.2]],[98,[196,246.9,293.7,392]],[82.4,[164.8,207.7,246.9,329.6]]],bass:[0,2,4,6,8,10,12,14],arp:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],kick:[0,8],clap:[],hat:[4,12],pad:0,bt:"square",at:"square",ag:.03,oct:1},
     casino:{bpm:84,ch:[[73.4,[220,261.6,329.6,392]],[98,[196,247,293.7,349.2]],[65.4,[196,247,329.6,392]],[110,[196,277.2,329.6,392]]],bass:[0,4,8,12],arp:[],kick:[],clap:[],hat:[2,6,10,14],pad:.03,bt:"sine",at:"sine",stab:[0,6,10],sw:.35},
     bar:{bpm:72,ch:[[82.4,[164.8,207.7,246.9,329.6]],[110,[220,277.2,329.6,440]],[82.4,[164.8,207.7,246.9,329.6]],[123.5,[246.9,311.1,370,493.9]]],bass:[0,3,6,8,11],arp:[],kick:[0],clap:[8],hat:[2,5,8,11,14],pad:0,bt:"sawtooth",at:"triangle",stab:[2,10],sw:.33},
+    base:{bpm:80,ch:[[55,[110,130.8,164.8,196]],[58.3,[116.5,138.6,174.6,207.7]]],bass:[0,8],arp:[],kick:[0,8],clap:[],hat:[4,12],pad:.045,bt:"sawtooth",at:"sine"},
     shop:{bpm:100,ch:[[130.8,[261.6,329.6,392,523.3]],[110,[220,261.6,329.6,440]],[87.3,[174.6,220,261.6,349.2]],[98,[196,246.9,293.7,392]]],bass:[0,8],arp:[0,4,8,12],kick:[],clap:[],hat:[],pad:.03,bt:"sine",at:"sine",ag:.05,oct:2}
   };
   function setTheme(n){
@@ -574,8 +597,9 @@ export async function createGame(api){
   const packMenu = () => ({title:"Pack",note:wp?`Holding the ${wp}.`:"Hands free.",rows:[
     [`Use a medkit (${inv.medkit})`,()=>{if(!inv.medkit)return "None left.";inv.medkit--;you.hp = Math.min(100,you.hp+60);SFX.win();return "Patched up."}],
     [`Drink an energy drink (${inv.drink})`,()=>{if(!inv.drink)return "None left.";inv.drink--;you.hp = Math.min(100,you.hp+25);SFX.coin();return "That helped."}],
-    ...["bat","pipe","bottle"].map(k=>[`Hold the ${k} (${inv[k]})`,()=>{if(!inv[k])return "You don't have one.";setWeapon(k);witness("weapon",you);return `Holding the ${k}.`}]),
-    ["Put the weapon away",()=>{setWeapon(null);return "Hands free."}]]});
+    ...["bat","pipe","bottle","pistol","rifle"].map(k=>[`Hold the ${k} (${inv[k]})`,()=>{if(!inv[k])return "You don't have one.";setWeapon(k);witness("weapon",you);return `Holding the ${k}.`}]),
+    ["Put the weapon away",()=>{setWeapon(null);return "Hands free."}],
+    ["Quest journal",()=>{openMenu(questMenu);return false}],[`Put on the vest (${inv.vest})`,()=>{if(!inv.vest)return "No vest.";armor = true;return "Vest on: you take half damage."}]]});
   function drink(price,amt,name){if(money<price)return "Not enough cash.";money -= price;drunk = Math.min(60,drunk+amt);SFX.glass();react(room.npc,drunk>35?"drunk":"thanks",false,2600);return `You down the ${name}.`+(drunk>35?" The room sways.":"")}
   const barMenu = () => ({title:"Bar",note:drunk>0?"You feel it.":"",rows:[["Beer   $8",()=>drink(8,18,"beer")],["Whiskey shot   $12",()=>drink(12,35,"shot")],["Water   $2",()=>{if(money<2)return "Not enough cash.";money -= 2;drunk = Math.max(0,drunk-20);return "Refreshing."}],["Take an empty bottle (free)",()=>{inv.bottle++;return "It might come in handy."}]]});
   const jukeMenu = () => ({title:"Jukebox",rows:[["Blues shuffle",()=>{room.theme = "bar";return "Now playing."}],["Synth drive",()=>{room.theme = "city";return "Now playing."}],["Chiptune",()=>{room.theme = "arcade";return "Now playing."}]]});
@@ -602,6 +626,7 @@ export async function createGame(api){
   }
   const arcadeMenu = () => ({title:"Arcade",note:"Each game costs $10.",rows:["NEON RACER","TIDE INVADERS","PIXEL PUNCH","SUNSET RUN"].map(g=>[`Play ${g}`,()=>{if(money<10)return "Not enough cash.";money -= 10;SFX.coin();timingGame(g);return false}])});
   function runAct(a,n){
+    if(a.startsWith("quest:")||a.startsWith("turn:")) return questAct(a,n); if(a==="hotel") return openMenu(hotelMenu); if(a==="heal") return openMenu(hospitalMenu);
     if(a==="shop") openMenu(shopMenu); else if(a==="bar") openMenu(barMenu); else if(a==="dealer") openMenu(casinoMenu); else if(a==="fight"){react(n,"fight");startFight(n)}
   }
 
@@ -619,7 +644,7 @@ export async function createGame(api){
   const staff = (Rm,role,name,lx,lz) => (Rm.npc = mkNpc(role,name,Rm.ox+lx,lz,"stand",{still:true}));
   function enterRoom(Rm,out){st.out = out;room = Rm;st.x = Rm.spawn[0];st.z = Rm.spawn[1];st.face = 0;camYaw = 0;SFX.door();if(Rm.npc)react(Rm.npc,"greet",false,2400)}
   function leave(Rm){st.x = st.out[0];st.z = st.out[1];room = null;st.face = Math.PI;camYaw = Math.PI;SFX.door()}
-  const door = (x,z,key,label) => {gbox(2.6,3.4,.25,0xffd36e,x,1.9,z+.15,1);acts.push({room:null,x,z:z+1.9,r:2.2,label,run:()=>enterRoom(rooms[key],[x,z+2.4])})};
+  const door = (x,z,key,label,need) => {gbox(2.6,3.4,.25,0xffd36e,x,1.9,z+.15,1);acts.push({room:null,key,out:[x,z+2.4],x,z:z+1.9,r:2.2,label,run:()=>{if(need&&!inv[need]){say(you,"Members only. Maybe someone in town can get you a pass.",3200);return}enterRoom(rooms[key],[x,z+2.4])}})};
   const V = {
     arcade:venue("arcade",0,{theme:"arcade",floor:0x1a1030,wall:0x2a1a4a,neon:0xff4f9a}), shop:venue("shop",1,{theme:"shop",floor:0x3a3a4a,wall:0x4a4a5a,neon:0x3ac8ff}),
     casino:venue("casino",2,{theme:"casino",floor:0x4a1020,wall:0x2a0a18,neon:0xffd36e}), bar:venue("bar",3,{theme:"bar",floor:0x2a1a10,wall:0x3a2410,neon:0xff9a3c})
@@ -637,13 +662,318 @@ export async function createGame(api){
   mkNpc("patron","Vic",V.bar.ox-4,2,"stand"); mkNpc("patron","Dot",V.bar.ox+3,3,"stand");
   { const [x,z] = ctr(4,2); door(x,z+9,"arcade","Enter the arcade") }
   { const [x,z] = ctr(1,3); tower(x,z,28,20,12,0x5a3a1a); sign("BAR","#ff9a3c",8,3,x,9,z+10.15); door(x,z+10,"bar","Enter the bar") }
-  { const [x,z] = ctr(5,3); tower(x,z,30,22,22,0x4a1020); sign("CASINO","#ffd36e",14,3.5,x,17,z+11.15); door(x,z+11,"casino","Enter the casino") }
+  { const [x,z] = ctr(5,3); tower(x,z,30,22,22,0x4a1020); sign("CASINO","#ffd36e",14,3.5,x,17,z+11.15); door(x,z+11,"casino","Enter the casino","pass") }
   { const [x,z] = ctr(3,5); tower(x,z,26,18,9,0x2a4a5a); sign("SHOP","#3ac8ff",9,3,x,7,z+9.15); door(x,z+9,"shop","Enter the shop") }
   const mkHud = css => {const e=document.createElement("div");e.style.cssText = css+";position:fixed;pointer-events:none;display:none";document.body.appendChild(e);return e};
   const mon = mkHud("z-index:6;left:max(14px,env(safe-area-inset-left));top:calc(max(14px,env(safe-area-inset-top)) + 3em);font-size:.8rem;text-shadow:0 1px 6px #000");
   const ebar = mkHud("z-index:6;left:50%;transform:translateX(-50%);top:calc(max(14px,env(safe-area-inset-top)) + .4em);width:12em;font-size:.8rem;text-align:center"), ebn = document.createElement("div"), eb2 = document.createElement("div"), ef = document.createElement("div");
   eb2.style.cssText = "height:.5em;border-radius:4px;background:#0008;overflow:hidden"; ef.style.cssText = "height:100%;width:100%;background:#ff6a5a"; eb2.appendChild(ef); ebar.append(ebn,eb2);
   const fl = mkHud("z-index:7;inset:0;background:radial-gradient(circle,#ff000000 40%,#ff0000bb 100%);opacity:0"); fl.style.display = "block";
+
+  /* ===== world 3: day and night, east district and river, marina, bikes, hotels, quests, airbase ===== */
+  let gameH = 19, lastSky = -9, armor = false, sneak = false, gateOpen = false, alarm = 0, rented = false, tankCD = 0, gunCD = 0, qs = {}, aq = null, qp = {n:0,t:0};
+  const hasTTS = typeof speechSynthesis!=="undefined"&&typeof SpeechSynthesisUtterance!=="undefined";
+  const night = () => gameH>=22||gameH<6, cl = c => new T.Color(c), taken = {};
+  const clockStr = () => {const h=gameH|0,m=(gameH-h)*60|0;return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")};
+  WP.pistol = [.05,.45,0x222230,0]; WP.rifle = [.05,.95,0x222230,0];
+  SFX.shot = () => {const t=nowT();noise(t,.15,.6,800);tone("sawtooth",180,t,.1,.4,null,60)};
+
+  // voices: every character gets its own stable voice; yours is chosen in Settings and only speaks in conversations
+  const hashS = str => {let h2=0;for(const ch2 of str)h2 = (h2*31+ch2.charCodeAt(0))|0;return Math.abs(h2)};
+  function speakLine(who,text,force){
+    if(!hasTTS) return; if(who!==you&&Math.hypot(who.x-you.x,who.z-you.z)>20) return; if(!force&&speechSynthesis.speaking) return;
+    const vs = speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang)), u = new SpeechSynthesisUtterance(text), hs2 = hashS(who.name||"x");
+    if(who===you){const v=vs.find(v=>v.name===S().voice);if(v)u.voice = v;u.pitch = S().vp||1} else {if(vs.length)u.voice = vs[hs2%vs.length];u.pitch = .7+(hs2%9)/10;u.rate = .92+(hs2%5)/20}
+    u.volume = S().vol; if(force) speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }
+
+  // time of day: 30 real seconds per game hour, starting at dusk
+  const KF = [[0,"#05030f","#140a30","#2a1850","#120a28",.3,.12],[6,"#1b2a5a","#d0709a","#ffb070","#9a5a7a",.7,.5],[12,"#2a6ad0","#7ab4ff","#d8ecff","#9ec6ee",1,1],[18,"#1b0b46","#c2328f","#ff7a5a","#d05a7a",.9,.85],[21,"#0a0620","#4a1a6a","#b04a6a","#40204a",.55,.3],[24,"#05030f","#140a30","#2a1850","#120a28",.3,.12]];
+  function updSky(){
+    const i = Math.max(0,KF.findIndex((k,j)=>j<KF.length-1&&gameH>=k[0]&&gameH<KF[j+1][0])), a = KF[i], b = KF[i+1], k = (gameH-a[0])/(b[0]-a[0]), mix = j => cl(a[j]).lerp(cl(b[j]),k);
+    const g2 = sg.createLinearGradient(0,0,0,256); g2.addColorStop(0,mix(1).getStyle()); g2.addColorStop(.55,mix(2).getStyle()); g2.addColorStop(1,mix(3).getStyle());
+    sg.fillStyle = g2; sg.fillRect(0,0,2,256); skTex.needsUpdate = true; scene.fog.color.copy(mix(4)); hemi.intensity = a[5]+(b[5]-a[5])*k; sun.intensity = a[6]+(b[6]-a[6])*k;
+  }
+
+  // where you can walk: the city, the east district, the airbase and the pier (everything else is sea)
+  const AREAS = [[-255,255,-255,255],[255,612,-255,255],[-640,-255,-190,190],[-142,-128,250,345]];
+  function limit(o){
+    if(AREAS.some(a=>o.x>=a[0]&&o.x<=a[1]&&o.z>=a[2]&&o.z<=a[3])) return;
+    let bb = null, bd = 1e9; for(const a of AREAS){const cx=clamp(o.x,a[0],a[1]),cz=clamp(o.z,a[2],a[3]),dd=Math.hypot(cx-o.x,cz-o.z);if(dd<bd){bd = dd;bb = [cx,cz]}} o.x = bb[0]; o.z = bb[1];
+  }
+  const landAt = (x,z) => (Math.abs(x)<262&&Math.abs(z)<262)||(x>=262&&x<=616&&Math.abs(z)<262&&!(x>398&&x<442))||(x>=-644&&x<=-262&&Math.abs(z)<194)||(x>=-142&&x<=-128&&z>=250&&z<=345);
+
+  // east district with a river, two bridges, hotels and a hospital
+  const EXs = [300,370,480,550], EZs = [-210,-140,-70,0,70,140,210], EL = {"300,-70":1,"300,70":1,"480,-70":1,"370,0":1,"480,70":1};
+  const genBlock = (cx,cz) => {if(r()<.2)tower(cx,cz,34,34,40+r()*50,PAL[r()*5|0],1);else [[-14,-14],[14,-14],[-14,14],[14,14]].forEach(([ox,oz])=>{if(r()>.2)tower(cx+ox,cz+oz,14+r()*10,14+r()*10,12+r()*40,PAL[r()*5|0],1)})};
+  { const gm = new T.MeshLambertMaterial({color:0x1a1124});
+    [[326.5,143],[531,178]].forEach(([x,w])=>{const m=new T.Mesh(new T.PlaneGeometry(w,530),gm);m.rotation.x = -Math.PI/2;m.position.set(x,0,0);m.receiveShadow = true;scene.add(m)});
+    const rv = new T.Mesh(new T.PlaneGeometry(44,540),new T.MeshLambertMaterial({color:0x1f6a8a})); rv.rotation.x = -Math.PI/2; rv.position.set(420,-.55,0); scene.add(rv);
+    solid.push([398,442,-265,-41],[398,442,-29,99],[398,442,111,265]);
+    const es = new T.InstancedMesh(new T.BoxGeometry(56,.15,56),new T.MeshLambertMaterial({color:0x3b2a5c}),28); es.receiveShadow = true;
+    EXs.forEach((x,i)=>EZs.forEach((z,j)=>{es.setMatrixAt(i*7+j,m4.makeTranslation(x,.075,z));if(!EL[x+","+z]&&r()<.5)genBlock(x,z)})); scene.add(es);
+  }
+  [-35,105].forEach(z=>{gbox(46,.5,12,0x3a3446,420,-.1,z);[-5.8,5.8].forEach(o=>gbox(46,1,.3,0x6a6a7a,420,.6,z+o))});
+  { const x = 300, z = -70; tower(x,z,30,22,34,0x6a3a5a,1); sign("TIDE HOTEL","#ff9a3c",16,3.5,x,28,z+11.15); door(x,z+11,"hotel1","Enter the hotel") }
+  { const x = 480, z = -70; tower(x,z,26,20,26,0x3a5a6a,1); sign("RIVERSIDE INN","#6ad48a",16,3.5,x,22,z+10.15); door(x,z+10,"hotel2","Enter the inn") }
+  { const x = 300, z = 70; tower(x,z,30,20,18,0xdde6f0,1); gbox(6,1.6,.3,0xe04040,x,14,z+10.2,1); gbox(1.6,6,.3,0xe04040,x,14,z+10.2,1); sign("HOSPITAL","#ff6a6a",14,3,x,8,z+10.15); door(x,z+10,"hospital","Enter the hospital") }
+  tower(370,0,34,34,95,0x4a3a6a,1); { const x = 480, z = 70; tower(x,z,36,24,9,0x6a4a2a,1); sign("MARKET","#ffd36e",12,3,x,7,z+12.15) }
+
+  // sleep, heal and quest menus
+  function sleepNow(){gameH = 7;you.hp = 100;drunk = 0;rented = false;SFX.win();updSky();return "You sleep until 07:00 and feel great."}
+  const hotelMenu = () => ({title:"Hotel",note:rented?"Your room is paid for. You can sleep.":"A room is $40 a night.",rows:[["Rent a room   $40",()=>{if(rented)return "You already have a room.";if(money<40)return "Not enough cash.";money -= 40;rented = true;SFX.coin();return "Room rented."}],["Go up and sleep until morning",()=>rented?sleepNow():"Rent a room first."]]});
+  const hospitalMenu = () => ({title:"Hospital",rows:[["Full treatment   $20",()=>{if(money<20)return "Not enough cash.";money -= 20;you.hp = 100;SFX.win();return "You're good as new."}]]});
+  const hotelV = (key,ix,name,neon) => {
+    const Rm = venue(key,ix,{theme:"casino",floor:0x3a2a3a,wall:0x4a3a4a,neon}); prop(Rm,6,1.1,1.2,0x6a4a3a,0,-4.6,0,true); staff(Rm,"concierge",name,0,-6);
+    Rm.beds = [[-7.4,-3],[-7.4,0],[-7.4,3],[7.4,-3],[7.4,0],[7.4,3]].map(([a,b])=>[Rm.ox+a,b]); Rm.nb = 0; Rm.beds.forEach(([bx3,bz3])=>gbox(3.4,.3,2,0xe8e0d8,bx3,.15,bz3));
+    acts.push({room:Rm,x:Rm.ox,z:-3,r:2.2,label:"Talk to the front desk",run:()=>openMenu(hotelMenu)}); return Rm;
+  };
+  hotelV("hotel1",4,"Concierge Pat",0xff9a3c); hotelV("hotel2",5,"Concierge Lin",0x6ad48a);
+  { const Rm = venue("hospital",6,{theme:"shop",floor:0xdde6f0,wall:0xc8d4e0,neon:0xe04040}); prop(Rm,6,1.1,1.2,0xe8eef4,0,-4.6,0,true); staff(Rm,"nurse","Nurse Kim",0,-6); acts.push({room:Rm,x:Rm.ox,z:-3,r:2.2,label:"Get treated",run:()=>openMenu(hospitalMenu)}) }
+  mkNpc("hale","Mr. Hale",rooms.hotel1.ox+4,-1,"stand",{still:true});
+
+  // vehicles: bikes, boats, water skis, tanks and a fighter jet
+  const bxm = (w,h,d,c,x,y,z,p) => {const m=new T.Mesh(new T.BoxGeometry(w,h,d),M(c));m.position.set(x,y,z);p.add(m);return m};
+  const done = (g,body) => {g.userData.body = body;scene.add(shade(g));return g};
+  const modelBoat = col => {const g = new T.Group(), hull = bxm(2.2,.8,5,col,0,.4,0,g);bxm(1.6,.9,1.8,0xe8e8f0,0,1.1,.6,g);return done(g,hull)};
+  const modelSki = col => {const g = new T.Group();return done(g,bxm(.5,.12,2.2,col,0,.1,0,g))};
+  const modelBike = col => {const g = new T.Group(), f = bxm(.12,.12,1.3,col,0,.7,0,g);[-.8,.8].forEach(z=>{const w=new T.Mesh(wheelGeo,wheelMat);w.scale.set(.8,.8,.8);w.position.set(0,.38,z);g.add(w)});bxm(.8,.08,.08,0x888899,0,1.15,-.7,g);return done(g,f)};
+  const modelTank = () => {const g = new T.Group(), hull = bxm(3,1,6,0x4a5a3a,0,.9,0,g);bxm(.8,.7,6.2,0x2a2a2a,-1.55,.5,0,g);bxm(.8,.7,6.2,0x2a2a2a,1.55,.5,0,g);bxm(2.1,.8,2.6,0x4a5a3a,0,1.7,.2,g);bxm(.3,.3,3.4,0x333333,0,1.75,-2.3,g);return done(g,hull)};
+  const modelJet = () => {const g = new T.Group(), f = bxm(1.4,1.2,10,0x6a7a8a,0,1,0,g);bxm(9,.2,3,0x5a6a7a,0,1,.8,g);bxm(3.5,.2,1.6,0x5a6a7a,0,1.1,4.2,g);bxm(.2,1.6,1.4,0x5a6a7a,0,1.9,4.3,g);bxm(.9,.6,2.2,0x223344,0,1.8,-1.6,g);g.rotation.order = "YXZ";return done(g,f)};
+  const mkV = (kind,g,x,z,h,col) => {const c = mkC(g,col,x,z,h);c.kind = kind;c.y = 0;c.pit = 0;c.bank = 0;c.air = false;cars.push(c);place(c);return c};
+  anims.push(t=>cars.forEach(c=>{if(c.kind==="boat"||c.kind==="ski")c.g.position.y = -.25+Math.sin(t*1.7+c.x*.07)*.1}));
+  mkV("boat",modelBoat(0xe04a4a),-150,275,Math.PI,0xe04a4a); mkV("boat",modelBoat(0x3a8ae0),-120,290,Math.PI,0x3a8ae0); mkV("ski",modelSki(0xffb03a),-150,312,Math.PI,0xffb03a); mkV("ski",modelSki(0x3ac8ff),-120,326,Math.PI,0x3ac8ff);
+  mkV("boat",modelBoat(0x6ad48a),420,-120,0,0x6ad48a); mkV("ski",modelSki(0xff4f9a),420,40,Math.PI,0xff4f9a);
+  [[-22,6],[24,14],[-36,-80],[36,62],[292,-40],[470,30],[-272,10]].forEach(([x,z],i)=>mkV("bike",modelBike([0xff4f9a,0x3ac8ff,0xffd36e,0x9a6bff][i%4]),x,z,r()*6.28,0x3ac8ff));
+  { // pier and buoys
+    gbox(14,.4,95,0x6a5a4a,-135,.1,297); for(let z=262;z<=340;z+=13)[-141,-129].forEach(x=>gbox(.6,2,.6,0x4a3a2a,x,.9,z));
+    mkNpc("dock","Sam",-135,256,"stand",{still:true});
+    const BU = []; for(let i=0;i<34;i++) BU.push([(r()-.5)*480,300+r()*260]); for(let i=0;i<8;i++) BU.push([420,-230+i*60]);
+    const bI = new T.InstancedMesh(new T.SphereGeometry(.7,8,6),new T.MeshLambertMaterial({color:0xe04a4a}),BU.length), bL = new T.InstancedMesh(new T.SphereGeometry(.25,6,4),new T.MeshBasicMaterial({color:0xffe08a}),BU.length);
+    BU.forEach(([x,z],i)=>{bI.setMatrixAt(i,m4.makeTranslation(x,-.2,z));bL.setMatrixAt(i,m4.makeTranslation(x,.65,z))}); scene.add(bI,bL);
+  }
+  const COURSE = [[-60,340],[50,390],[-30,440],[100,480],[-10,530]];
+  COURSE.forEach(([x,z],i)=>{const m=new T.Mesh(new T.SphereGeometry(1.4,10,8),new T.MeshBasicMaterial({color:0xff9a3c}));m.position.set(x,.2,z);scene.add(m);anims.push(t=>m.material.color.setHSL(.08,1,.5+.2*Math.sin(t*3+i)))});
+  function driveX(c,mx,my,dt){
+    const k = c.kind; if(k==="jet") return driveJet(c,mx,my,dt);
+    const [ac2,mv,tr] = {bike:[8,13,1.8],boat:[11,24,1.1],ski:[14,20,1.6],tank:[5,9,.9]}[k], wet = k==="boat"||k==="ski";
+    c.v += my*ac2*dt; c.v *= Math.max(0,1-(wet?.35:.9)*dt); if(Math.abs(my)<.05) c.v *= Math.max(0,1-(wet?.5:1.5)*dt);
+    c.v = clamp(c.v,-mv*.3,mv); c.h += mx*dt*tr*clamp(c.v/3,-1,1);
+    const nx = c.x+Math.sin(c.h)*c.v*dt, nz = c.z-Math.cos(c.h)*c.v*dt;
+    if(wet){if(landAt(nx,nz))c.v *= -.3; else {c.x = nx;c.z = nz}} else {c.x = nx;c.z = nz;if(carHit(c)){const a=Math.abs(c.v);if(a>3)camShake = Math.max(camShake,Math.min(.6,a*.03));c.v *= -.25}}
+    place(c); if(k==="bike"||k==="ski"){pl.position.set(c.x,k==="ski"?.1:.5,c.z);pl.rotation.y = -c.h;anim(P,dt,"idle",0)}
+  }
+  const RW = [-632,-312,113,147], onRW = (x,z) => x>RW[0]&&x<RW[1]&&z>RW[2]&&z<RW[3];
+  function crashJet(c){c.y = 0;c.g.position.y = 0;boom(c)}
+  function driveJet(c,mx,my,dt){ // hold W to roll and climb, A/D to turn, Shift boosts, Q brakes; land on the runway
+    const gr = c.y<.4, tv = keys.has("KeyQ") ? 0 : gr ? (my>.05?62:0) : (keys.has("ShiftLeft")||keys.has("ShiftRight")?105:62);
+    c.v += (tv-c.v)*Math.min(1,dt*(gr?.6:.8)); c.h += mx*dt*(gr?.6*clamp(c.v/12,0,1):.9); c.bank += (-mx*.75-c.bank)*Math.min(1,dt*3);
+    if((!gr&&c.v>34)||(gr&&c.v>40)){c.pit += (my*.9-(Math.abs(my)<.05?c.pit*.6:0))*dt;c.pit = clamp(c.pit,-.9,.9)} else if(gr) c.pit *= .85;
+    c.x += Math.sin(c.h)*Math.cos(c.pit)*c.v*dt; c.z -= Math.cos(c.h)*Math.cos(c.pit)*c.v*dt; c.y += Math.sin(c.pit)*c.v*dt;
+    if(!gr&&c.v<34) c.y -= (34-c.v)*.5*dt; c.y = Math.min(c.y,420);
+    if(c.y<=0){
+      if(c.air&&(!onRW(c.x,c.z)||Math.abs(c.pit)>.3||c.v>95)){crashJet(c);return}
+      c.y = 0; c.air = false; if(c.pit<0) c.pit = 0; if(carHit(c)) c.v *= -.2;
+    } else {
+      if(c.y>3) c.air = true;
+      if(c.y<130) for(const q of solid) if(c.x>q[0]&&c.x<q[1]&&c.z>q[2]&&c.z<q[3]&&c.y<(q[4]||6)+1){crashJet(c);return}
+    }
+    c.g.position.set(c.x,c.y+.02,c.z); c.g.rotation.set(c.pit,-c.h,c.bank);
+  }
+
+  // guns, tank cannon, explosions
+  const GUNS = {pistol:{d:24,rate:.4,range:75,sp:.03},rifle:{d:30,rate:.13,range:110,sp:.05}};
+  function rayT(x,z,dx,dz,max){ // distance to the first wall or building along a ray
+    let best = max;
+    for(const q of solid){
+      if(q[4]!==undefined&&q[4]<2.5) continue; let t0 = 0, t1 = best, ok = true;
+      for(const [o,d,lo,hi] of [[x,dx,q[0],q[1]],[z,dz,q[2],q[3]]]){
+        if(Math.abs(d)<1e-6){if(o<lo||o>hi){ok = false;break}} else {let u=(lo-o)/d,v=(hi-o)/d;if(u>v){const w2=u;u = v;v = w2}t0 = Math.max(t0,u);t1 = Math.min(t1,v);if(t0>t1){ok = false;break}}
+      }
+      if(ok&&t0>.01&&t0<best) best = t0;
+    }
+    return best;
+  }
+  function shootRay(sx,sz,dx,dz,range,dm,src){
+    const l = Math.hypot(dx,dz)||1; dx /= l; dz /= l; let hitD = rayT(sx,sz,dx,dz,range), hitN = null, hitYou = false;
+    const along = (x,z) => (x-sx)*dx+(z-sz)*dz, perp = (x,z) => Math.abs((x-sx)*dz-(z-sz)*dx);
+    if(!room) npcs.forEach(n=>{if(n===src||n.gone||n.down>0)return;const a=along(n.x,n.z);if(a>.5&&a<hitD&&perp(n.x,n.z)<.7){hitD = a;hitN = n}});
+    const py = st.veh||st; if(src!==you){const a=along(py.x,py.z);if(a>.5&&a<hitD&&perp(py.x,py.z)<(st.veh?1.6:.8)){hitD = a;hitYou = true;hitN = null}}
+    if(hitN) hitNpc(hitN,dm,dx,dz); else if(hitYou){if(st.veh)dmg(st.veh,dm*.6,st.veh.x,st.veh.z);else hurtPlayer(dm*.45)}
+    for(let i=1;i<=5;i++) emit("spark",sx+dx*hitD*i/5,1.3,sz+dz*hitD*i/5); emit("spark",sx+dx*hitD,1.1,sz+dz*hitD); SFX.shot();
+  }
+  function fireGun(){
+    if(gunCD>0) return; const G = GUNS[wp]; if(!inv.ammo){say(you,"Out of ammo.",1500);SFX.click();gunCD = .4;return}
+    inv.ammo--; gunCD = G.rate; st.face = camYaw; punchT = .2;
+    shootRay(st.x,st.z,Math.sin(camYaw)+(Math.random()-.5)*G.sp*2,-Math.cos(camYaw)+(Math.random()-.5)*G.sp*2,G.range,G.d,you);
+    npcs.forEach(n=>{if(!n.sol&&!n.gone&&!n.fightT&&Math.hypot(n.x-st.x,n.z-st.z)<28)n.flee = Math.max(n.flee,5)}); // gunfire scares people
+    if(npcs.some(n=>n.sol&&Math.hypot(n.x-st.x,n.z-st.z)<70)) alertAll(25);
+  }
+  function explode(x,z,rad,dm){
+    SFX.boom(); camShake = Math.max(camShake,.6); for(let i=0;i<14;i++){emit("fire",x,1,z);emit("smoke",x,1.5,z)}
+    cars.forEach(o=>{const d=Math.hypot(o.x-x,o.z-z);if(d<rad&&!o.wreck)dmg(o,dm*(1-d/rad)+10,o.x,o.z)});
+    npcs.forEach(n=>{const d=Math.hypot(n.x-x,n.z-z);if(d<rad&&!n.gone&&n.down<=0)hitNpc(n,60*(1-d/rad)+10,(n.x-x)/(d||1),(n.z-z)/(d||1))});
+    if(!st.veh&&Math.hypot(st.x-x,st.z-z)<rad) hurtPlayer(25);
+  }
+  function fireTank(){
+    const c = st.veh; if(tankCD>0) return; tankCD = 1.5; const dx = Math.sin(c.h), dz = -Math.cos(c.h); let best = rayT(c.x,c.z,dx,dz,80);
+    const hit = (x,z,rad) => {const px=x-c.x,pz=z-c.z,a=px*dx+pz*dz;if(a>4&&a<best&&Math.abs(px*dz-pz*dx)<rad)best = a};
+    cars.forEach(o=>{if(o!==c&&!o.wreck)hit(o.x,o.z,3)}); npcs.forEach(n=>{if(!n.gone&&n.down<=0)hit(n.x,n.z,1.8)});
+    explode(c.x+dx*best,c.z+dz*best,10,70); if(npcs.some(n=>n.sol&&Math.hypot(n.x-c.x,n.z-c.z)<120)) alertAll(30);
+  }
+
+  // the secret airbase: fenced compound, locked gate, guards, buildings with loot, hangar with a jet, runway, tanks
+  const wall = (x0,x1,z0,z1,h) => {gbox(x1-x0,h,z1-z0,0x6a6a72,(x0+x1)/2,h/2,(z0+z1)/2);solid.push([x0,x1,z0,z1,h])};
+  const gate = gbox(.6,3.2,12,0x3a4a3a,-300,1.6,0), gs = [-300.3,-299.7,-6,6,3.2]; solid.push(gs);
+  function openGate(o){gateOpen = o;gate.visible = !o;if(o){gs[0] = gs[1] = gs[2] = gs[3] = 1e6}else{gs[0] = -300.3;gs[1] = -299.7;gs[2] = -6;gs[3] = 6}}
+  { const gm = new T.Mesh(new T.PlaneGeometry(385,380),new T.MeshLambertMaterial({color:0x2a3326})); gm.rotation.x = -Math.PI/2; gm.position.set(-447.5,0,0); gm.receiveShadow = true; scene.add(gm);
+    const rw = new T.Mesh(new T.PlaneGeometry(320,34),new T.MeshLambertMaterial({color:0x1a1a22})); rw.rotation.x = -Math.PI/2; rw.position.set(-472,.03,130); scene.add(rw);
+    for(let x=-620;x<-320;x+=24) gbox(10,.02,.6,0xf2f2f2,x,.06,130);
+    wall(-640,-300,-170.3,-169.7,3); wall(-640,-300,169.7,170.3,3); wall(-640.3,-639.7,-170,170,3); wall(-300.3,-299.7,-170,-6,3); wall(-300.3,-299.7,6,170,3);
+    [[-636,-166],[-304,-166],[-636,166],[-304,166]].forEach(([x,z])=>{gbox(6,10,6,0x5a5a62,x,5,z);solid.push([x-3,x+3,z-3,z+3,10])});
+    gbox(64,.1,44,0x3a3a42,-540,.04,70); gbox(64,16,.6,0x5a5a62,-540,8,48); gbox(.6,16,44,0x5a5a62,-572,8,70); gbox(.6,16,44,0x5a5a62,-508,8,70); gbox(64,.6,44,0x4a4a52,-540,16.3,70).castShadow = true;
+    solid.push([-572,-508,47.7,48.3,16],[-572.3,-571.7,48,92,16],[-508.3,-507.7,48,92,16]);
+    tower(-330,100,8,8,26,0x5a5a62,1);
+  }
+  acts.push({room:null,x:-291,z:0,r:3.5,label:"Use the gate keypad",run:()=>{if(gateOpen){say(you,"The gate is already open.",2000);return}if(!inv.basekey){say(you,"Locked. The keypad wants a key card.",3200);return}openGate(true);say(you,"The gate hums open. Stay quiet.",3200)}});
+  const lootAct = (Rm,lx,lz,id,label,fn) => acts.push({room:Rm,x:Rm.ox+lx,z:lz,r:1.8,label,run:()=>{if(taken[id]){say(you,"Nothing left here.",2000);return}taken[id] = 1;fn();SFX.coin()}});
+  const baseV = (key,ix,x,z,w,d,label,theme) => {tower(x,z,w,d,8,0x4a5a4a,1);door(x,z+d/2,key,label);return venue(key,ix,{theme,floor:0x2a2a2a,wall:0x3a4a3a,neon:0xe04040})};
+  { const A = baseV("armory",7,-450,-120,22,18,"Enter the armory","base"); [-5,-1,3,7].forEach(lx=>prop(A,3,2,1,0x333344,lx,-7,0,true));
+    lootAct(A,-5,-5,"pistol","Take a pistol",()=>{inv.pistol++;say(you,"Got a pistol.",2000)}); lootAct(A,-1,-5,"rifle","Take a rifle",()=>{inv.rifle++;say(you,"Got a rifle.",2000)});
+    lootAct(A,3,-5,"ammo","Take ammo",()=>{inv.ammo += 40;say(you,"Got 40 rounds.",2000)}); lootAct(A,7,-5,"vest","Take body armor",()=>{inv.vest++;say(you,"Got a vest.",2000)}) }
+  { const Bk = baseV("barracks",8,-590,-120,30,18,"Enter the barracks","base"); [-6,-2,2,6].forEach(lx=>gbox(3.4,.3,2,0x6a6a5a,Bk.ox+lx,.15,-6));
+    acts.push({room:Bk,x:Bk.ox,z:-4,r:2.2,label:"Sleep in a bunk",run:()=>say(you,sleepNow(),3500)}); lootAct(Bk,6,-4,"locker","Search a locker",()=>{money += 150;inv.medkit++;say(you,"Found $150 and a medkit.",2500)}) }
+  { const H = baseV("hq",9,-380,-120,26,20,"Enter HQ","base"); prop(H,8,1.1,2,0x4a4a4a,0,-5,0,true);
+    lootAct(H,-3,-3,"files","Read the files",()=>say(you,"Patrol routes and flight logs. The jet in the hangar is fuelled.",4000)); lootAct(H,3,-3,"safe","Open the desk safe",()=>{money += 300;say(you,"Found $300.",2500)}) }
+  { const Ms = baseV("mess",10,-520,-120,24,18,"Enter the mess hall","shop"); prop(Ms,10,1,3,0x6a5a4a,0,-4,0,true);
+    lootAct(Ms,-3,-2,"meal","Eat a hot meal",()=>{you.hp = 100;say(you,"A hot meal. Health restored.",2500)}); lootAct(Ms,3,-2,"drinks","Grab some drinks",()=>{inv.drink += 2;say(you,"Got 2 energy drinks.",2500)}) }
+  const jet = mkV("jet",modelJet(),-540,80,Math.PI,0x6a7a8a);
+  [-400,-400,-400].forEach((x,i)=>mkV("tank",modelTank(),x,50+i*25,Math.PI/2,0x4a5a3a));
+  const SSTY = () => ({skin:rnd(SKINS),shirt:0x4a5a3a,pants:0x3a4a2a,hair:0x2a3a1a,hs:0,sl:1,sh:0,sk:0,w:1,ht:1.04,bl:0});
+  const mkSol = (x,z,pts,face) => {const n = mkNpc("soldier","Soldier",x,z,"stand",{sol:true,sty:SSTY(),pts,pi:0,pause:0,alert:0,cd:0,face:face||0,hp:70});setWeapon("rifle",n.h);return n};
+  mkSol(-296,-10,null,Math.PI/2); mkSol(-296,10,null,Math.PI/2); mkSol(-312,-160,null,-Math.PI/2); mkSol(-628,160,null,Math.PI/2);
+  mkSol(-350,-90,[[-350,-90],[-620,-90],[-620,-30],[-350,-30]]); mkSol(-360,150,[[-360,150],[-620,150],[-620,100],[-360,100]]); mkSol(-330,20,[[-330,20],[-330,160],[-420,160],[-420,20]]); mkSol(-480,0,[[-480,0],[-600,0],[-600,40],[-480,40]]);
+  const alertAll = t => {alarm = Math.max(alarm,t);const px = st.veh?st.veh.x:st.x, pz = st.veh?st.veh.z:st.z;npcs.forEach(o=>{if(o.sol&&o.down<=0){o.alert = Math.max(o.alert,t);o.lx = px;o.lz = pz}})};
+  function solAI(n,dt,d,toP,kf){ // patrol; spot you inside a vision cone (small when you sneak); alert everyone; shoot
+    n.cd -= dt; n.alert = Math.max(0,n.alert-dt); let mode = "idle", spd = 0;
+    const px = st.veh?st.veh.x:st.x, pz = st.veh?st.veh.z:st.z, dx = px-n.x, dz = pz-n.z; let sees = false;
+    if(!room&&d<60){
+      const R2 = st.veh?45:sneak?9:keys.has("ShiftLeft")?34:24, ang = Math.abs((((Math.atan2(dx,-dz)-n.face)%(2*Math.PI))+3*Math.PI)%(2*Math.PI)-Math.PI);
+      if(d<R2&&(ang<1||n.alert>0)&&rayT(n.x,n.z,dx/d,dz/d,d)>=d-.6) sees = true;
+    }
+    if(sees){if(n.alert<=0)say(n,pick(["Intruder!","Stop right there!","Hey! Freeze!"]),2500,true);alertAll(25)}
+    if(n.alert>0){
+      if(sees){
+        n.face = lerpA(n.face,toP,kf);
+        if(d>15){n.x += Math.sin(toP)*3.4*dt;n.z -= Math.cos(toP)*3.4*dt;mode = "run";spd = 3.4} else mode = "angry";
+        if(n.cd<=0){n.cd = .8+Math.random()*.5;const e = .1+d*.003;shootRay(n.x,n.z,dx/d+(Math.random()-.5)*e*2,dz/d+(Math.random()-.5)*e*2,65,14,n)}
+      } else if(n.lx!==undefined){const lx=n.lx-n.x,lz=n.lz-n.z,ld=Math.hypot(lx,lz);if(ld>2){n.x += lx/ld*3*dt;n.z += lz/ld*3*dt;n.face = lerpA(n.face,Math.atan2(lx,-lz),kf);mode = "run";spd = 3}}
+      collide(n,.4);
+    } else if(n.pts){
+      const w = n.pts[n.pi], wx = w[0]-n.x, wz = w[1]-n.z, wd = Math.hypot(wx,wz);
+      if(n.pause>0) n.pause -= dt; else if(wd<1.5){n.pi = (n.pi+1)%n.pts.length;n.pause = 1+Math.random()*2}
+      else {n.x += wx/wd*1.6*dt;n.z += wz/wd*1.6*dt;n.face = lerpA(n.face,Math.atan2(wx,-wz),kf);mode = "walk";spd = 1.6;collide(n,.4)}
+    }
+    return [mode,spd];
+  }
+  const themeAt = () => (st.x<-262&&st.x>-700) ? "base" : "city";
+
+  // everyday life: people visit places by day, hotel guests sleep at night, everyone else goes home
+  const doorOf = key => acts.find(a=>!a.room&&a.key===key);
+  function enterV(n,a,sleep){
+    const R2 = rooms[a.key]; n.inside = R2; n.sleeper = !!sleep; n.go = null; n.mode = "stand"; n.stay = 40+Math.random()*80; n.sleepP = false;
+    if(sleep&&R2.beds){const b2=R2.beds[R2.nb++%R2.beds.length];n.x = b2[0];n.z = b2[1];n.sleepP = true} else {n.x = R2.ox+(Math.random()-.5)*8;n.z = (Math.random()-.5)*4}
+    n.hx = n.tx = n.x; n.hz = n.tz = n.z;
+  }
+  function exitV(n){const a = doorOf(n.inside.key);n.inside = null;n.sleeper = false;n.sleepP = false;n.x = a.out[0];n.z = a.out[1];n.mode = n.base;n.go = {x:a.out[0],z:n.cz+PER,cb:()=>{n.go = null;snapRing(n)}}}
+  function lifeTick(n,dt){
+    if(n.sol||n.fightT>0||n.flee>0||n.madT>0||n.down>0||n.mode==="talk") return; const nt = night();
+    if(n.inside){n.stay -= dt;if(n.stay<=0&&!(n.sleeper&&nt))exitV(n);return}
+    if(n.goHome){if(!nt){n.goHome = false;n.gone = false}return}
+    if(n.base!=="walk"||n.go||n.gone) return;
+    const side = n.cz!==undefined&&Math.abs(n.z-(n.cz+PER))<1.2;
+    if(nt){
+      if(n.hotel&&side&&Math.abs(n.x-n.hotel.x)<14) n.go = {x:n.hotel.x,z:n.hotel.z,cb:()=>enterV(n,n.hotel,true)};
+      else if(!n.hotel&&(gameH>=23||gameH<5)){n.gone = true;n.goHome = true}
+      return;
+    }
+    n.vt = (n.vt ?? 20+Math.random()*60) - dt;
+    if(n.vt<=0&&n.fav&&side&&Math.abs(n.x-n.fav.x)<14){n.vt = 90+Math.random()*120;n.go = {x:n.fav.x,z:n.fav.z,cb:()=>enterV(n,n.fav,false)}}
+  }
+  { const DB = [["arcade",4,2],["bar",1,3],["casino",5,3],["shop",3,5]];
+    npcs.filter(n=>n.role==="local"&&n.base==="walk"&&n.cx!==undefined).slice(0,8).forEach((n,i)=>{const [k,bi,bj]=DB[i%4];[n.cx,n.cz] = ctr(bi,bj);n.fav = doorOf(k);snapRing(n)});
+    const EB = [[300,-70,"hotel1"],[480,-70,"hotel2"],[300,70,"hospital"],[370,0,null],[480,70,null]];
+    for(let i=0;i<10;i++){const [bx2,bz2,key] = EB[i%5], n = mkNpc("local",NAMES[(i+5)%16],0,0,"walk",{cx:bx2,cz:bz2,s:r()*LEN,dir:i%2?1:-1,spd:1.5+r()*.8});[n.x,n.z] = ring(bx2,bz2,n.s);if(key){n.fav = doorOf(key);if(key!=="hospital")n.hotel = n.fav}}
+  }
+
+  // quests
+  const QD = {
+    fries:{t:"Fry delivery",giver:"Lou",obj:()=>"Bring the fries to Gus in the shop.",reward:"$60"},
+    crates:{t:"Crate hunt",giver:"Ray",obj:()=>`Find the missing crates (${qp.n}/3), then report back to Ray at the bank.`,reward:"$120 and a casino pass"},
+    buoys:{t:"Buoy run",giver:"Sam",obj:()=>`Take a boat or skis through buoy ${Math.min(5,qp.n+1)} of 5. ${Math.ceil(qp.t)}s left.`,reward:"$150"},
+    courier:{t:"Bike courier",giver:"Dee",obj:()=>`Get the parcel to the hospital in ${Math.ceil(qp.t)}s.`,reward:"$100"},
+    contractor:{t:"The contractor's key",giver:"Vic",obj:()=>"Deliver the envelope to Mr. Hale at the Tide Hotel.",reward:"$50 and a key card for the airbase gate"}
+  };
+  const crates = [[-105,-20],[35,-105],[-35,105]].map(([x,z])=>{const m=new T.Mesh(new T.BoxGeometry(1.4,1.4,1.4),M(0xffb03a));m.position.set(x,.85,z);m.visible = false;scene.add(m);return {x,z,m,got:false}});
+  const qBeam = new T.Mesh(new T.CylinderGeometry(1.4,1.4,90,10),new T.MeshBasicMaterial({color:0xffe08a,transparent:true,opacity:.3,blending:T.AdditiveBlending,depthWrite:false})); qBeam.visible = false; scene.add(qBeam);
+  const dist2 = (x,z) => Math.hypot((st.veh?st.veh.x:st.x)-x,(st.veh?st.veh.z:st.z)-z);
+  function qDone(id){
+    ({fries:()=>{money += 60},crates:()=>{money += 120;inv.pass = 1},buoys:()=>{money += 150},courier:()=>{money += 100},contractor:()=>{money += 50;inv.basekey = 1}})[id]();
+    qs[id] = "done"; if(aq===id) aq = null; crates.forEach(c=>{c.m.visible = false}); SFX.win(); say(you,`Quest complete: ${QD[id].t}. Reward: ${QD[id].reward}.`,5000);
+  }
+  function questTick(dt){
+    if(!aq||room) return;
+    if(aq==="crates") crates.forEach(c=>{if(!c.got&&dist2(c.x,c.z)<3){c.got = true;c.m.visible = false;qp.n++;SFX.coin()}});
+    else if(aq==="buoys"){
+      qp.t -= dt; const c = st.veh, tg = COURSE[qp.n];
+      if(tg&&c&&(c.kind==="boat"||c.kind==="ski")&&dist2(tg[0],tg[1])<7){qp.n++;SFX.coin();if(qp.n>=5){qDone("buoys");return}}
+      if(qp.t<=0){say(you,"Out of time on the buoy run.",3000);aq = null;qs.buoys = undefined}
+    } else if(aq==="courier"){
+      qp.t -= dt; const d = doorOf("hospital");
+      if(inv.parcel&&dist2(d.x,d.z)<5){inv.parcel = 0;qDone("courier");return}
+      if(qp.t<=0){inv.parcel = 0;say(you,"The parcel is late. Job's off.",3000);aq = null;qs.courier = undefined}
+    }
+  }
+  function qTarget(){
+    if(!aq) return null;
+    if(aq==="fries"){const d = doorOf("shop");return [d.x,d.z]}
+    if(aq==="crates"){const c = crates.find(c=>!c.got);if(c)return [c.x,c.z];const ry = npcs.find(n=>n.name==="Guard Ray");return [ry.x,ry.z]}
+    if(aq==="buoys") return COURSE[Math.min(qp.n,4)];
+    if(aq==="courier"){const d = doorOf("hospital");return [d.x,d.z]}
+    const d = doorOf("hotel1"); return [d.x,d.z];
+  }
+  function questAct(a,n){
+    const [kind,id] = a.split(":"), Q2 = QD[id];
+    if(kind==="turn"){
+      if(aq===id&&((id==="fries"&&inv.fries)||(id==="contractor"&&inv.envelope))){inv.fries = 0;inv.envelope = 0;say(n,id==="fries"?"Fresh fries, perfect. Here's your pay.":"This is what I needed. Here's the key card.",3500);qDone(id)}
+      else say(n,"I'm not expecting anything from you.",2500);
+      return;
+    }
+    if(!n.name.includes(Q2.giver)){say(n,"I don't have any work for you.",2500);return}
+    if(qs[id]==="done"){say(n,"Thanks again, that was a big help.",3000);return}
+    if(aq===id){if(id==="crates"&&qp.n>=3){say(n,"You found them all! Nice work.",3000);qDone(id)} else say(n,"Still on it? "+Q2.obj(),4000);return}
+    if(aq){say(n,"Finish your current job first.",2500);return}
+    if(id==="contractor"&&qs.crates!=="done"){say(n,"I only trust people Ray at the bank vouches for.",3500);return}
+    aq = id; qs[id] = "active"; qp = {n:0,t:id==="buoys"?100:id==="courier"?120:0};
+    if(id==="fries") inv.fries = 1; if(id==="courier") inv.parcel = 1; if(id==="contractor") inv.envelope = 1;
+    if(id==="crates") crates.forEach(c=>{c.got = false;c.m.visible = true});
+    say(n,`${Q2.t}: ${Q2.obj()}`,5000); SFX.coin();
+  }
+  const questMenu = () => ({title:"Quests",note:aq?`Active: ${QD[aq].t}. ${QD[aq].obj()}`:"No active job. Ask people around town if they have work.",rows:Object.entries(QD).map(([id,q])=>[`${q.t}: ${qs[id]==="done"?"done":aq===id?"in progress":"from "+q.giver}`,()=>`${q.t} (reward: ${q.reward}). ${qs[id]==="done"?"Completed.":q.obj()}`])});
+  TALK.diner.a.o.push(["Got any work for me?",null,"quest:fries"]); TALK.bank.a.o.push(["Any work around here?",null,"quest:crates"]); TALK.gas.a.o.push(["Need a courier?",null,"quest:courier"]);
+  TALK.patron.a.o.push(["Know of any work?",null,"quest:contractor"]); TALK.clerk.a.o.push(["I have a delivery for you.",null,"turn:fries"]);
+  TALK.dock = {a:{say:"Skis and boats are free for locals. Want to try the buoy run for cash?",o:[["Sure, I'll do it.",null,"quest:buoys"],["Not now.",null]]}};
+  TALK.hale = {a:{say:"I'm expecting an envelope. Is that for me?",o:[["Here you go.",null,"turn:contractor"],["Not yet.",null]]}};
+  TALK.concierge = {a:{say:"Welcome. Rooms are $40 a night.",o:[["Show me the options.",null,"hotel"],["No thanks.",null]]}};
+  TALK.nurse = {a:{say:"Hurt? We can patch you up.",o:[["Yes, please.",null,"heal"],["I'm fine.",null]]}};
+  TALK.soldier = {a:{say:"Move along. This area is restricted.",o:[["Understood.",null]]}};
+  mon.style.whiteSpace = "pre";
+  function resetWorld(){gameH = 19;qs = {};aq = null;qp = {n:0,t:0};armor = false;sneak = false;rented = false;alarm = 0;Object.keys(taken).forEach(k=>{delete taken[k]});openGate(false);crates.forEach(c=>{c.m.visible = false;c.got = false});updSky()}
+  function world3(dt,tm){
+    gameH = (gameH+dt/30)%24; if(tm-lastSky>1.5){lastSky = tm;updSky()}
+    alarm = Math.max(0,alarm-dt); tankCD = Math.max(0,tankCD-dt); gunCD = Math.max(0,gunCD-dt); questTick(dt);
+    const tg = qTarget(); qBeam.visible = !!tg&&!room; if(tg) qBeam.position.set(tg[0],40,tg[1]);
+  }
 
   /* touch button for enter / exit (the E key does the same) */
   const btn = document.createElement("button"); btn.textContent = "Enter / exit";
@@ -654,6 +984,8 @@ export async function createGame(api){
   pbtn.style.cssText = btn.style.cssText; pbtn.style.top = "calc(42% + 3.8em)"; pbtn.onpointerdown = e => {e.stopPropagation();punchReq = true}; document.body.appendChild(pbtn);
   const kbtn = document.createElement("button"); kbtn.textContent = "Pack"; kbtn.style.cssText = btn.style.cssText; kbtn.style.top = "calc(42% + 7.6em)";
   kbtn.onpointerdown = e => {e.stopPropagation();if(!menuOpen)openMenu(packMenu)}; document.body.appendChild(kbtn);
+  const sbtn = document.createElement("button"); sbtn.textContent = "Sneak"; sbtn.style.cssText = btn.style.cssText; sbtn.style.top = "calc(42% + 11.4em)";
+  sbtn.onpointerdown = e => {e.stopPropagation();sneak = !sneak;sbtn.textContent = sneak?"Sneaking":"Sneak"}; document.body.appendChild(sbtn);
   const hpb = document.createElement("div"), hpf = document.createElement("div");
   hpb.style.cssText = "position:fixed;z-index:6;left:max(14px,env(safe-area-inset-left));top:calc(max(14px,env(safe-area-inset-top)) + 1.8em);width:9em;height:.55em;border-radius:4px;background:#0008;display:none;overflow:hidden";
   hpf.style.cssText = "height:100%;width:100%"; hpb.appendChild(hpf); document.body.appendChild(hpb);
@@ -668,7 +1000,7 @@ export async function createGame(api){
     const l = Math.hypot(mx,my); if(l>1){mx/=l;my/=l}
     let press = edge("KeyE"); if(actFlag){press = true;actFlag = false}
     const pun = (edge("KeyF")||punchReq)&&!menuOpen; punchReq = false;
-    blocking = keys.has("KeyQ")&&!st.veh&&!menuOpen; if(edge("KeyH")&&st.veh){SFX.horn();witness("honk",st.veh)}
+    if(edge("KeyC")) sneak = !sneak; blocking = keys.has("KeyQ")&&!st.veh&&!menuOpen; if(edge("KeyH")&&st.veh){SFX.horn();witness("honk",st.veh)}
     if(edge("KeyI")&&!st.veh&&!talk&&!menuOpen) openMenu(packMenu); if(menuOpen) press = false;
     for(let i=0;i<3;i++) if(edge("Digit"+(i+1))) choose(i);
     if(edge("KeyG")&&!st.veh&&!talk){waveT = 2.2;let w3 = 0;npcs.forEach(n=>{if(w3<2&&!n.gone&&!n.fightT&&n.down<=0&&n.wave<=0&&Math.hypot(n.x-st.x,n.z-st.z)<8){w3++;n.wave = 2.2;react(n,"wave",false,2000)}})}
@@ -684,7 +1016,7 @@ export async function createGame(api){
         }
       }
     }
-    const tn = !st.veh&&!talk ? npcs.find(n=>!n.gone&&n.madT<=0&&!n.fightT&&!n.flee&&n.down<=0&&Math.hypot(n.x-st.x,n.z-st.z)<3) : null;
+    const tn = !st.veh&&!talk ? npcs.find(n=>!n.gone&&n.madT<=0&&!n.fightT&&!n.flee&&n.down<=0&&!n.alert&&!n.sleepP&&Math.hypot(n.x-st.x,n.z-st.z)<3) : null;
     const ka = !st.veh&&!talk&&!menuOpen ? acts.find(a=>a.room===room&&Math.hypot(a.x-st.x,a.z-st.z)<a.r) : null;
     const ko = !st.veh&&!talk&&!menuOpen ? npcs.find(n=>n.ko&&n.down>1&&!n.robbed&&Math.hypot(n.x-st.x,n.z-st.z)<2.2) : null;
     if(press&&!talk){ if(st.veh) exit(); else if(tn) startTalk(tn); else if(ka) ka.run(); else if(ko) loot(ko); else enter() }
@@ -693,31 +1025,31 @@ export async function createGame(api){
       if(!looked) camYaw = lerpA(camYaw,st.veh.h,1-Math.exp(-dt*2));
       const v = st.veh; drive(v,mx,my,dt);
       for(const o of cars){ // car-to-car hitboxes: both cars take damage, the other driver gets out angry
-        if(o===v) continue;
+        if(o===v||v.kind==="jet") continue;
         if(carVsCar(v,o)>0){const rel = Math.abs(v.v-o.v);if(rel>2){dmg(v,rel*2,v.x,v.z);dmg(o,rel*2.4,o.x,o.z);camShake = Math.max(camShake,Math.min(.9,rel*.04));if(o.ai)crashMad(o)}v.v *= -.3}
       }
-      if(Math.abs(v.v)>4) for(const n of npcs){ // running people over (they get knocked down and hold a grudge)
+      if(Math.abs(v.v)>4&&v.kind!=="jet"&&v.kind!=="boat"&&v.kind!=="ski") for(const n of npcs){ // running people over (they get knocked down and hold a grudge)
         if(n.gone||n.down>0) continue;
         for(const o of [-1.5,0,1.5]){const q = hbx(v,o);if(Math.hypot(q[0]-n.x,q[1]-n.z)<1.5){runOver(n);break}}
       }
     } else walk(mx,my,dt);
-    cars.forEach(c=>c.ai&&aiCar(c,dt)); npcs.forEach(n=>updNpc(n,dt)); fxUpdate(dt); anims.forEach(f=>f(tm));
-    const c = st.veh, tx = c?c.x:st.x, tz = c?c.z:st.z, dist = c?10:room?4.2:6.5, th = c?1.4:1.7, cp = Math.cos(pitch), sh = camShake;
+    world3(dt,tm); cars.forEach(c=>c.ai&&aiCar(c,dt)); npcs.forEach(n=>updNpc(n,dt)); fxUpdate(dt); anims.forEach(f=>f(tm));
+    const c = st.veh, tx = c?c.x:st.x, tz = c?c.z:st.z, dist = c?(c.kind==="jet"?24:10):room?4.2:6.5, th = c?(c.kind==="jet"?c.y+3:1.4):1.7, cp = Math.cos(pitch), sh = camShake;
     you.x = tx; you.z = tz; you.top = c?3:2.7; camShake = Math.max(0,camShake-dt*1.5);
     cam.position.set(tx-Math.sin(camYaw)*dist*cp+(Math.random()-.5)*sh*1.2,Math.max(.6,th+dist*Math.sin(pitch))+(Math.random()-.5)*sh,tz+Math.cos(camYaw)*dist*cp);
     if(room){cam.position.x = clamp(cam.position.x,room.x0+.5,room.x1-.5);cam.position.z = clamp(cam.position.z,room.z0+.5,room.z1-.5);cam.position.y = Math.min(cam.position.y,4.2)}
-    cam.lookAt(tx,th,tz); cam.fov = 62+(c?Math.abs(c.v)*.5:0); cam.updateProjectionMatrix();
+    cam.lookAt(tx,th,tz); cam.fov = 62+(c?Math.min(16,Math.abs(c.v)*.5):0); cam.updateProjectionMatrix();
     sun.position.set(tx-72,58,tz-43); sun.target.position.set(tx,0,tz);
     const nc = nearest(), nearC = !c && !room && Math.hypot(nc.x-st.x,nc.z-st.z)<5;
     btn.textContent = c?"Exit car":ka?"Use":ko?"Search":tn?"Talk":nearC?"Enter car":"Action";
     btn.style.display = on&&!talk&&!menuOpen&&scheme()!=="kbm" ? "block" : "none";
-    pbtn.style.display = kbtn.style.display = on&&!talk&&!menuOpen&&!c&&scheme()!=="kbm" ? "block" : "none";
+    pbtn.style.display = kbtn.style.display = sbtn.style.display = on&&!talk&&!menuOpen&&!c&&scheme()!=="kbm" ? "block" : "none";
     hpb.style.display = mon.style.display = on ? "block" : "none"; hpf.style.width = you.hp+"%"; hpf.style.background = you.hp>40?"#6ad48a":"#ff4040";
-    mon.textContent = `$${money}${wp?"  holding the "+wp:""}${drunk>0?"  tipsy":""}`;
+    mon.textContent = `${clockStr()}   $${money}${wp?"  holding the "+wp:""}${drunk>0?"  tipsy":""}${sneak?"  sneaking":""}${armor?"  vest":""}`+(aq?`\nQuest: ${QD[aq].t}. ${QD[aq].obj()}`:"")+(alarm>0?"\nALERT: soldiers are hunting you":"");
     const fo = npcs.find(n=>n.fightT>0&&!n.gone); ebar.style.display = on&&fo ? "block" : "none"; if(fo){ebn.textContent = fo.name;ef.style.width = Math.max(0,fo.hp/60*100)+"%"}
     flashT = Math.max(0,flashT-dt); fl.style.opacity = Math.min(.55,flashT*1.5);
-    setTheme(room?room.theme:"city"); tension = fo?1:0; engine(!!c,c?Math.abs(c.v):0);
-    const what = ka?ka.label:ko?"Search the knocked-out person":tn?`Talk to ${tn.name}`:nearC?"Get in the car":"";
+    setTheme(room?room.theme:themeAt()); tension = (fo||alarm>0)?1:0; engine(!!c,c?Math.abs(c.v):0);
+    const what = ka?ka.label:ko?"Search the knocked-out person":tn?`Talk to ${tn.name}`:nearC?"Get in the "+(nc.kind||"car"):"";
     info.textContent = menuOpen ? "" : talk ? "Pick a reply (tap it, or press 1 to 3). E to leave."
       : c ? `Driving at ${Math.round(Math.abs(c.v)*3.6)} km/h, car ${Math.round(c.hp)}%. E to get out, H honks.`
       : what ? `Press E: ${what}. F punches, Q blocks, I opens your pack.` : "Walk up to someone, a door or a car, then press E. G waves, F punches, Q blocks, I pack.";
@@ -726,11 +1058,11 @@ export async function createGame(api){
   reset();
   return {
     frame,
-    show(v){on = v; cvs.style.visibility = v?"visible":"hidden"; if(!v){btn.style.display = pbtn.style.display = kbtn.style.display = hpb.style.display = mon.style.display = ebar.style.display = "none"; fl.style.opacity = 0; closeMenu(); clearUI(); setTheme(""); engine(false,0)} else setTheme("city")},
-    getSave:()=>({money,inv,wp,hp:you.hp,x:room?st.out[0]:st.x,z:room?st.out[1]:st.z,face:st.face,yaw:camYaw,car:cars.indexOf(st.veh)<5?cars.indexOf(st.veh):-1,cars:cars.slice(0,5).map(c=>[c.x,c.z,c.h])}),
+    show(v){on = v; cvs.style.visibility = v?"visible":"hidden"; if(!v){btn.style.display = pbtn.style.display = kbtn.style.display = hpb.style.display = mon.style.display = ebar.style.display = sbtn.style.display = "none"; fl.style.opacity = 0; closeMenu(); clearUI(); setTheme(""); engine(false,0)} else setTheme("city")},
+    getSave:()=>({money,inv,wp,hp:you.hp,qs,aq,hour:gameH,armor,gateOpen,x:room?st.out[0]:st.x,z:room?st.out[1]:st.z,face:st.face,yaw:camYaw,car:cars.indexOf(st.veh)<5?cars.indexOf(st.veh):-1,cars:cars.slice(0,5).map(c=>[c.x,c.z,c.h])}),
     setSave(sv){
       reset(); if(!sv||sv.x===undefined) return;
-      if(sv.money!==undefined){money = sv.money;Object.assign(inv,sv.inv||{});setWeapon(sv.wp||null);you.hp = sv.hp||100}
+      if(sv.money!==undefined){money = sv.money;Object.assign(inv,sv.inv||{});setWeapon(sv.wp||null);you.hp = sv.hp||100;qs = sv.qs||{};aq = sv.aq||null;gameH = sv.hour??19;armor = !!sv.armor;if(sv.gateOpen)openGate(true)}
       st.x = sv.x; st.z = sv.z; st.face = sv.face||0; camYaw = sv.yaw||0;
       (sv.cars||[]).forEach((c,i)=>{if(cars[i]){cars[i].x=c[0];cars[i].z=c[1];cars[i].h=c[2];place(cars[i])}});
       if(sv.car>=0&&cars[sv.car]){st.veh=cars[sv.car];pl.visible=false}
