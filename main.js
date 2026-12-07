@@ -1,6 +1,9 @@
 // Neon Tide: NO-FIREBASE version (folder neon-tide-no-firebase)
 
 /* ---------- config, helpers, state ---------- */
+// stop iOS from zooming when buttons are tapped quickly (double-tap zoom) or pinched
+{const zs = document.createElement("style");zs.textContent = "*{touch-action:manipulation}";document.head.appendChild(zs);
+ for(const ev of ["gesturestart","gesturechange","dblclick"]) document.addEventListener(ev,e=>e.preventDefault())}
 const DUR = 40; // intro length in seconds
 const CAPS = [[3,8,"Golden hour on the coast."],[10,15,"Everyone is chasing something."],[17,22,"Tonight, so are you."],[23,28,"One night. One city."]];
 // Everything the project uses goes here. Add a line for every new asset, library, or track.
@@ -16,7 +19,12 @@ const $ = s => document.querySelector(s);
 const show = (s,on=true) => $(s).classList.toggle("hidden",!on);
 const store = {get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let tt; const toast = m => {const e=$("#toast");e.textContent=m;e.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>e.style.opacity=0,3500)};
-const DEF = {scheme:"auto",sens:1,vol:.7,ui:1,q:"high"};
+const DEF = {scheme:"auto",sens:1,vol:.7,ui:1,q:"high",voice:"",vp:1};
+const voices = () => (window.speechSynthesis?speechSynthesis.getVoices():[]).filter(v=>/^en/i.test(v.lang));
+function speakNow(text,name,pitch){
+  if(!window.speechSynthesis) return toast("This browser has no speech voices.");
+  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text), v = voices().find(v=>v.name===name); if(v) u.voice = v; u.pitch = pitch||1; u.volume = S.vol; speechSynthesis.speak(u);
+}
 let S = {...DEF,...store.get("nt.s")}, state = "gate", ac, master, mus, aud, synthed = false, T0 = 0, titleAt = 29; // title reveal time: 29 s for the built-in score, 32 s when intro.mp3 plays (matches its vocal entry)
 const scheme = () => S.scheme!=="auto" ? S.scheme : matchMedia("(pointer:coarse)").matches ? "touch" : "kbm";
 
@@ -165,6 +173,7 @@ function fadeMusic(s){
 const TRACKS = ["assets/intro.mp3","assets/intro-trimmed.mp3","intro.mp3","intro-trimmed.mp3"]; let trackUrl = TRACKS[0];
 (async()=>{let found = null;for(const u of TRACKS){try{const r=await fetch(u,{method:"HEAD",cache:"no-store"});if(r.ok){found = u;break}}catch{}}trackUrl = found})();
 $("#begin").onclick = () => {
+  try{speechSynthesis.speak(new SpeechSynthesisUtterance(""))}catch{} // unlocks speech on iPad
   try{
     ac = new (window.AudioContext||window.webkitAudioContext)(); ac.resume(); // must happen inside the tap (iOS)
     master = ac.createGain(); master.gain.value = S.vol; master.connect(ac.destination);
@@ -265,9 +274,12 @@ function showPanel(kind){
        <label>Volume${slider("vol",0,1,.05)}</label>
        <label>Interface size${slider("ui",.8,1.4,.1)}</label>
        <label>Graphics<select data-k="q">${opt(S.q,[["high","High (sharper)"],["low","Low (faster)"]])}</select></label>
+       <label>Your voice (used in conversations)<select data-k="voice">${opt(S.voice,[["","Default voice"],...voices().map(v=>[v.name,v.name])])}</select></label>
+       <label>Voice pitch${slider("vp",.6,1.6,.1)}</label><button class="btn" id="vtest" style="min-width:0;width:100%">Test my voice</button>
        <p class="note">The keyboard works in every mode, so an iPad with a keyboard just works. Settings and saves are stored on this device only.</p>`;
   show("#drawer",false); show("#panel");
 }
+$("#pbody").addEventListener("click",e=>{if(e.target.id==="vtest")speakNow("Hi, this is how I sound.",S.voice,S.vp)});
 $("#pbody").oninput = e => {
   const k = e.target.dataset.k; if(!k) return;
   S[k] = e.target.type==="range" ? +e.target.value : e.target.value;
